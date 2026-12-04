@@ -1,0 +1,11 @@
+{
+    "runtime.version": "Lua 5.4",
+    "runtime.path": [
+        "mod/reframework/autorun/?.lua",
+        "tests/lua/?.lua"
+    ],
+    "workspace.library": ["annotations"],
+    "workspace.ignoreDir": [".git", ".deps", ".local", "artifacts", ".venv", "__pycache__"],
+    "workspace.checkThirdParty": false,
+    "diagnostics.globals": ["demo_command"]
+}

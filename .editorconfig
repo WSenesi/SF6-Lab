@@ -1,0 +1,35 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.lua]
+continuation_indent = 4
+max_line_length = 120
+space_around_table_field_list = true
+space_around_assign_operator = true
+space_around_math_operator = true
+space_around_concat_operator = true
+space_around_logical_operator = true
+space_after_comma = true
+space_after_comma_in_for_statement = true
+space_around_table_append_operator = true
+space_after_comment_dash = false
+table_separator_style = comma
+trailing_table_separator = keep
+align_continuous_assign_statement = false
+align_continuous_rect_table_field = false
+align_function_params = false
+align_array_table = false
+line_space_after_function_statement = min(2)
+line_space_after_local_or_assign_statement = keep
+line_space_after_expression_statement = keep
+line_space_after_comment = keep
+auto_collapse_lines = false
+break_all_list_when_line_exceed = true
+end_statement_with_semicolon = replace_with_newline

@@ -1,0 +1,4 @@
+interface:
+  display_name: "街霸 6 训练实验"
+  short_description: "用本地 CLI 控制 P2、回读实战轨迹并撰写玩家可读的实验报告"
+  default_prompt: "使用 $sf6-training-lab 在离线训练中比较两种输入，给出操作、游戏内表现和可复查的证据。"

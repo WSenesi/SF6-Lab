@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "locked_at": "2026-12-01",
+  "reframework": {
+    "repository": "https://github.com/praydog/REFramework",
+    "release_repository": "https://github.com/praydog/REFramework-nightly",
+    "tag": "nightly-01451-22c713cef9372b918c08d3c0550fcec0ea6714e4",
+    "commit": "22c713cef9372b918c08d3c0550fcec0ea6714e4",
+    "dll_sha256": "4cfd11cbbf83ef7e0d3dd204dafc8c488f945ad609ae8a9e331f522186dcfbf8",
+    "game_compatibility": "not tested"
+  },
+  "sf6_tools": {
+    "repository": "https://github.com/Wael3rd/SF6_Tools",
+    "commit": "c7c72b6eef0c402d91158732818de7e4106a1975",
+    "usage": "source reference/adapted selected logic; full suite is not deployed"
+  },
+  "startup_reference": {
+    "repository": "https://github.com/rappzIT/sf6-replay-bot-youtube",
+    "commit": "8b7f3a1adc8eeea654cddd4b6acd444a88b9ae4e",
+    "path": "reframework/orchestrator.lua",
+    "sha256": "32b0249a22126a9c8a009ce40574b9b7b5cc9b3906e39e4dc18d07f6b128705a",
+    "usage": "reference for UIFlowManager observation; no upstream autorun installed"
+  },
+  "downloads": [
+    {
+      "name": "REFramework binary archive",
+      "file": "reframework.zip",
+      "url": "https://github.com/praydog/REFramework-nightly/releases/download/nightly-01451-22c713cef9372b918c08d3c0550fcec0ea6714e4/REFramework.zip",
+      "sha256": "1542fee2e5201ca5dc6d5e018cf2aa3ce66603f63879cc80669694bfa96faef6",
+      "digest_provenance": "GitHub release asset API digest, also checked against downloaded bytes"
+    },
+    {
+      "name": "SF6_Tools source archive",
+      "file": "sf6-tools.zip",
+      "url": "https://codeload.github.com/Wael3rd/SF6_Tools/zip/c7c72b6eef0c402d91158732818de7e4106a1975",
+      "sha256": "0b57fed6de6ee8347811a49a744be44900f71918e92479deca7d0d4a97df72a4",
+      "digest_provenance": "SHA256 calculated from the initial pinned HTTPS download"
+    },
+    {
+      "name": "REFramework license",
+      "file": "reframework-LICENSE",
+      "url": "https://raw.githubusercontent.com/praydog/REFramework/22c713cef9372b918c08d3c0550fcec0ea6714e4/LICENSE",
+      "sha256": "7124c298a1fe76b169db561ee640101f88f573f21d1f269b34817b9538321f5f",
+      "digest_provenance": "SHA256 calculated from the initial pinned HTTPS download"
+    }
+  ]
+}

@@ -1,0 +1,2 @@
+# Optional Lua runtime for offline tests; install into .deps/python.
+lupa==2.6

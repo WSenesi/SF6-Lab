@@ -1,0 +1,14 @@
+{
+  "steps": [
+    {"mask": 0, "frames": 30},
+    {"mask": 16, "frames": 1},
+    {"mask": 0, "frames": 60}
+  ],
+  "metadata": {
+    "experiment_id": "DEMO-P2-LP-001",
+    "purpose": "Verify P2 input ownership and release; not a frame-data measurement",
+    "game_build": "record-before-live-use",
+    "control_scheme": "Classic",
+    "evidence": "unverified-runtime"
+  }
+}
