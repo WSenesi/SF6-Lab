@@ -1,5 +1,7 @@
 # Lua 编写规范
 
+简体中文 · [English](en/coding-style.md)
+
 适用于本项目的 `mod/`、Lua 测试替身及 Python 测试中的 Lua 片段。
 
 ## 缩进与布局

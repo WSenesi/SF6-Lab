@@ -1,123 +1,135 @@
-# Local command protocol v1
+# 本地命令协议 v1
 
-Status: implementation contract for an isolated research tool. Source support and live verification are tracked separately in [validation.md](validation.md).
+简体中文 · [English](en/protocol.md)
 
-The bridge directory is `<game>/reframework/data/sf6_lab`. The CLI may instead use any temporary bridge directory for offline tests. REFramework paths are relative to its data directory.
+游戏中的文件桥位于 `<game>/reframework/data/sf6_lab`。REFramework 路径相对于其数据目录，离线测试可向 CLI 指定临时桥目录。实机覆盖见[验收说明](validation.md)。
 
-## Transport
+<a id="transport"></a>
 
-One controller owns a bridge directory at a time. A command is atomically published as `command.json` (write a temporary file, then replace). It has `schema: 1`, an ASCII `id` (letters, digits, underscore, hyphen; 1–64 characters), `op`, and an object `args`. The Lua bridge writes `responses/<id>.json`; terminal states are `completed`, `failed`, and `unknown`; `accepted` and `running` are nonterminal. Responses contain `schema`, `id`, `status`, `result` (object) or `error` (string). `unknown` means that the original execution outcome cannot be established. IDs must be new; never automatically retry a timed-out mutation.
+## 命令传输
 
-The complete command must be valid UTF-8 JSON no larger than 1 MiB, including metadata. `Bridge.submit` validates the complete command before publishing; `make_command` only assembles the envelope. Lua independently validates commands at dispatch. Non-finite numbers and unknown envelope/operation fields are rejected.
+一个桥目录同时由一个控制程序使用。控制程序先写临时文件，再原子替换 `command.json`。命令包含 `schema: 1`、`id`、`op` 和对象 `args`。每条新命令使用新的 ASCII ID，长度 1–64，只允许字母、数字、下划线和连字符。Lua 将回执写入 `responses/<id>.json`，包含 `schema`、`id`、`status` 和结果对象 `result` 或错误字符串 `error`。
 
-Commands are dispatched once per ID during one script generation. Execution deduplication and response publication are separate: failed response writes remain pending, and polling retries the write without repeating the game operation. An `accepted` receipt must be persisted before an input sequence, playback, slot import, setting change, native setup, or training-entry request begins. `stop` performs cleanup directly.
-
-On startup, Lua scans stored receipts once, including captures whose mailbox was later replaced by a `status` or `stop` command. Existing terminal responses prevent replay; old `accepted`/`running` receipts are finalized as `unknown`. A malformed receipt is preserved under `backups/` before an `unknown` recovery response replaces it; a backup failure leaves the original receipt intact. This durable terminal response releases the single-command mailbox for new commands. A startup command with no receipt is rejected as `failed` (`startup_stale_command`); it is not dispatched in the new generation. Startup read/recovery errors are retried before new command dispatch; ordinary polling does not rescan receipt history.
-
-Captures, native setup and training entry are mutually exclusive. `setup` may end an existing capture before preparing the next experiment; `enter_training` rejects an existing capture or setup. `status`, `flow_status`, `flow_probe`, `stop`, and disabling control remain available during entry; enabling control is rejected until entry ends. A timeout or a response read/format error after publication means outcome unknown, not cancellation; the CLI reports the command ID and exits with code 3. A persisted `unknown` result also exits with code 3. Use `result`, `status`, or `stop` explicitly. Transport polling is not the battle clock.
-
-An absent receipt is distinct from an existing empty receipt. REFramework `fs.read` can return an empty string for either; storage checks the exact response path with `fs.glob` before treating it as a malformed prior receipt.
-
-## Operations
-
-| op | args | Meaning |
-|---|---|---|
-| ping | `{}` | Bridge version/capabilities; no game mutation |
-| status | `{}` | Active capture, pending setup or entry, context and counters |
-| flow_status | `{}` | Read current game/UI flow and training context, including outside training |
-| flow_probe | `{}` | Read current flow objects, fields and method signatures for navigation diagnosis |
-| enter_training | `{}` | Explicitly request finite native navigation into offline training; leaves P2 control disabled |
-| control | `enabled` (boolean) | Enable or disable experiment control through the local bridge |
-| setup | One or more of `character_id`, `control_type`, `color_id`, `costume_id` | Configure P2 through native fighter selection and verify the rebuilt battle and both HUD control icons |
-| observe | `frames` (1–3600), optional `metadata` object | Bounded sampling without input injection |
-| sequence | `steps`, optional `direction_mode`, `target_action`, `metadata` | Use either `mask, frames` (P2 only) or `p1_mask, p2_mask, frames` (both) throughout. Masks are 0–1023. Total at most 3600 frames. |
-| slots_export | `slot` (0–7) | Export one P2 character's native slot into response result |
-| slots_import | `slot`, `inputs` (1–3600 masks) | Copy raw native recording-buffer values into an already allocated slot; back up replaced contents; never enter recording mode to allocate |
-| play | `slot`, `frames` (1–3600), optional `metadata` | Enable only selected slot and start native playback for a bounded capture; stop and restore activation/weights afterward |
-| setting_guard | `value` (integer) | Apply a runtime-validated native guard enum value; record before/after; no invented universal enum constants |
-| stop | `{}` | Stop owned playback/input, interrupt a capture, or end pending setup/entry as unknown |
-
-Shared steps require both input callbacks in each battle update. Relative directions use each player's own facing. A missing callback or a battle readback that differs from the injected value ends the sequence with a failed receipt and the partial frame in its trace. `p1_requested_mask`, `p1_applied_mask`, and `p1_applied_input_callbacks` describe P1. The unprefixed input fields and optional target still describe P2. A zero mask explicitly releases that player's buttons. Use legacy single-player steps to leave P1 untouched.
-
-Public sequence masks use up=1, down=2, right=4, left=8. LP=16, MP=32, HP=64, LK=128, MK=256, HK=512. Reject up+down and left+right. Live `pl_input_new` / `pl_sw_new` fields use the opposite horizontal bits: left=4 and right=8; the adapter converts at the injection and sampling boundary. Native slot export/import preserves raw recording-buffer values without this conversion; slot direction semantics and playback still require live calibration.
-
-Control defaults to disabled on load. `control {"enabled": true}` requires a confirmed offline training context and persists an accepted receipt before enabling. Subsequent P2 mutations also require an unpaused context. `control {"enabled": false}` is available in any context: it releases owned input and playback, ends an active sequence or playback capture with `control_disabled`, finalizes pending setup/entry as `unknown`, and leaves an active read-only observation running. The result contains the current status and `cleanup_errors`; cleanup failure produces a failed response. The optional in-game toggle shares the same control state. Player ownership is selected by the sequence format.
-
-### Native training entry
-
-`flow_status` and `flow_probe` are read-only and require neither enabled control nor an existing training context. `flow_status` returns available `flow_map`, `main_flow`, `scene_id`, `transitioning`, `ui_flows`, `top_ui`, `ui_state`, and `training` context. Missing native objects leave their values unavailable. `flow_probe` adds descriptions of the current objects and native types; method signatures are diagnostic data, not arbitrary remote-call endpoints.
-
-`enter_training` is a separate authorization to navigate game menus. It requires no active capture, setup or entry, disables P2 control, releases owned input/playback, and persists `accepted` before initializing entry state. Native navigation and readiness polling run only in `re.on_pre_application_entry("UpdateBehavior", ...)`; the ordinary file mailbox continues in `re.on_frame`. Character and settings confirmation accepts the values currently loaded by the game. The two sides are tracked by `TeamId`; `PlayerIndex` is an index within a team and can be 0 for both sides. The request does not select a new character/control configuration or keep returning to training after completion.
-
-Entry completion requires a ready offline training context and agreement between both players' menu, training/flow fighter descriptors and actual character/control values. Consecutive completed adapter observations must also include advancing battle callback ticks. This verifies the loaded configuration; changing P2 remains the separate `setup` operation. The currently implemented navigation branches and their live coverage are recorded in [validation](validation.md).
-
-Progress and terminal results preserve `operation="enter_training"`, `stage`, `last_snapshot`, `events`, `elapsed_seconds`, `poll_count`, and `native_request_cancellable=false` when available. Ready observations include `players`; terminal results add `reason` and `cleanup_errors`. `status.entry` exposes the pending ID, poll count and last result. Native errors, the adapter's 180-second wall-clock limit, or the core's 18000 update-poll limit produce `unknown`; limits are checked when update callbacks run. Stop, disabling control, or script shutdown also finalize pending entry as `unknown` and cancel later navigation. Already issued native requests are not rolled back. Restart recovery preserves the recorded evidence without resuming the request.
-
-Recognized online or incompatible network modes stop entry with `failed` and `entry_unsupported_battle_mode`. Native action attempts are recorded before their calls. If a call throws, the terminal `unknown` response retains that update's available snapshot and attempted-action events; an attempt event alone does not establish that the game accepted the action. The failed action is not automatically retried.
-
-The Python `game train` command submits one entry request, checks an unpaused offline status, then collects six read-only battle callback samples. It reports readiness only when samples are readable and callback ticks advance. Its client deadline is independent of Lua's entry bounds; a client timeout does not cancel a pending entry. See [lifecycle commands and result files](deployment.md#自动启停与进入训练) for operation and inspection commands.
-
-### Sequence directions
-
-`direction_mode` applies to the complete sequence:
-
-| Value | Horizontal mask meaning | Conversion time |
-|---|---|---|
-| `absolute` (default) | 4=right, 8=left | No facing-based conversion; public-to-native conversion at injection |
-| `relative_initial` | 4=forward, 8=back | Uses each controlled player's facing in the command-acceptance baseline for every step |
-| `relative_current` | 4=forward, 8=back | Reads the controlled player's facing in its input hook before writing |
-
-Vertical and attack bits retain their values. A relative sequence swaps bits 4 and 8 when the applicable facing is left, then converts public horizontal bits to native bits before writing. `relative_initial` requires a readable boolean `initial_sample.p2.rl_dir`. Live displacement checks on both sides established `rl_dir=true` as right-facing and `false` as left-facing, with native left=4/right=8. The corrected conversion implementation still requires a deployed end-to-end check; see [validation](validation.md).
-
-Samples preserve `requested_mask` in the selected public mode and `applied_mask` as the native value written by the input hook. Raw `pl_input_new` and `pl_sw_new` remain native values. Each player's `input_directions` converts the sampled `pl_input_new` into public `absolute_mask` and `relative_mask`, plus `absolute_direction`, `relative_direction`, and `facing_right`. Direction numbers use numpad notation (5=neutral, absolute 6=right, relative 6=forward); opposing direction bits leave the numeric direction unavailable.
-
-### Target action observation
-
-Optional `target_action` is exactly `{"character_id": integer, "action_id": integer}`; both values range from 0 to 2147483647, and the character must match the current P2. IDs refer to native runtime values. The caller supplies the character-specific action ID mapping; this command does not resolve move names or force actions.
-
-A sequence records `initial_sample` before its first input, with `initial_sample_phase="command_acceptance/pre"`; an unsuccessful baseline read records `initial_sample_error`. Subsequent P2 action observations are compared against this baseline and each preceding sample. `action_events` records `action_changed` or `same_action_frame_reset_candidate`, with `sample_index`, `callback_tick`, `from_action_id`, `action_id`, and available `action_frame_raw`.
-
-When a target is supplied, both the trace and terminal response contain `target_result`:
-
-| `outcome` | Meaning |
+| 回执状态 | 含义 |
 |---|---|
-| `triggered` | An observed action ID transition entered the target; first occurrence is located by `first_sample_index` and `first_callback_tick` |
-| `inconclusive` | No target transition was observed, and the capture was interrupted, action observations were missing, or only a same-ID frame reset candidate was seen |
-| `other_action` | A complete observation window showed another action ID transition, with no target transition |
-| `not_observed` | A complete observation window showed no new action ID transition into the target |
+| `accepted`、`running` | 已接收或正在执行，可继续查询 |
+| `completed`、`failed` | 已完成或已失败 |
+| `unknown` | 命令已结束跟踪，实际执行结果无法确认 |
 
-The result also includes `target`, `observation_completed`, `action_samples_complete`, and `same_action_restart_candidate`. `observation_completed` describes the sampling window; a later cleanup error can fail the command while leaving this value true. A target ID already active in the baseline is not a new trigger. A same-ID frame reset remains a candidate until its runtime meaning is calibrated. These are action observations; absence of a target does not establish failure of the game's internal input recognizer.
+完整命令（含元数据）使用 UTF-8 JSON，最大 1 MiB。`make_command` 构造信封，`Bridge.submit` 在发布前校验，Lua 分发前再次校验。非有限数值、未定义的信封字段或操作参数会被拒绝。
 
-### Native training setup
+每次脚本加载期间，同一 ID 最多分发一次。输入序列、回放、槽导入、设置变更、角色配置与训练入场都在 `accepted` 回执落盘后开始。`stop` 直接清理。回执写入失败时，轮询只补写已有结果。
 
-`setup` changes P2 only and requires enabled control, a confirmed unpaused offline training context, and consistent initial menu, descriptor and actual player state. At least one argument is required. Values are integers from 0 to 2147483647, except `control_type`, which accepts only 0 (Classic) or 1 (Modern). Character IDs are further checked against the pinned ordinary roster (1–22 and 25–33) and matching `app.EPlayerType` fields; these checks do not establish ownership of a DLC character or costume.
+启动时 Lua 扫描历史回执，包括邮箱已被 `status` 或 `stop` 替换的采样任务。终态回执阻止重放，遗留的 `accepted`、`running` 转为 `unknown`，终态落盘后释放单命令邮箱。损坏的回执先备份到 `backups/`，再写入恢复结果；备份失败时保留原件。启动时发现没有回执的遗留命令会返回 `failed` 和 `startup_stale_command`。启动读取或恢复出错时先重试，再分发新命令。日常轮询只检查当前任务。REFramework 的 `fs.read` 对空文件和不存在的文件都可能返回空字符串，存储层用 `fs.glob` 核对确切路径来区分两者。
 
-Changing character defaults costume and color IDs to 0 unless specified. Other omitted values retain their previous settings. After successful input cleanup and a persisted `accepted` receipt, the next `UpdateBehavior` queues any P2 mode change with `MenuFunc.ChangeControlType`, requests `CharacterSelect` and applies the `tf_SelectMenu` function. The ordinary fighter selector confirms each team, using the menu's own option indices for costume and color. A request already matching the battle and both HUD glyphs completes through readback without re-entering selection.
+采样、角色配置与入场互斥。`setup` 可以先结束已有采样，`enter_training` 在已有采样或配置时拒绝入场。入场期间可用 `status`、`flow_status`、`flow_probe`、`stop` 和关闭控制，待入场结束后才能启用控制。发布后超时、回执读取或格式错误，以及已保存的 `unknown`，均由 CLI 打印命令 ID 并以退出码 3 返回。已提交的操作可能仍在游戏内推进，先用 `result` 或 `status` 查询，必要时发 `stop`。变更命令超时后禁止自动重发。文件轮询与战斗计帧使用各自的时钟。
 
-The command returns `running` during selection and asset loading. Completion requires two matching observations with advancing battle ticks, a ready offline context, unchanged P1 configuration, and agreement among the menu, training/flow descriptors, mediator and HUD. Re-entering training resets combat state.
+<a id="operations"></a>
 
-Results include `before`, `desired`, `requested`, `last_snapshot`, `poll_count`, `start_callback_tick`, `native_request_attempted` and `native_request_cancellable=false`. `selection_events` records scene changes and team confirmations. `hud_input_icons` in the snapshots holds the raw P1/P2 glyphs when available. On the verified build, `<TYPEICON n>` displays Classic and `<TYPEICON c>` displays Modern. Terminal replies also carry `reason`, `callback_tick` and any `cleanup_errors`.
+## 操作
 
-The wait is bounded by 1800 `UpdateBehavior` polls. Timeout, stop/disable, P1 configuration changes, or a native exception end the request as `unknown` and disable control. Stopping ends future navigation. The game may finish an already submitted transition. A recovered nonterminal receipt preserves its recorded state without replay. Use a fresh readback before a new setup request.
+| op | args | 行为 |
+|---|---|---|
+| ping | `{}` | 只读查询桥版本与能力 |
+| status | `{}` | 查询活动采样、待完成配置或入场、上下文与计数器 |
+| flow_status | `{}` | 查询游戏/UI 流程与训练上下文，训练外也可调用 |
+| flow_probe | `{}` | 读取当前流程对象、字段和方法签名，用于导航诊断 |
+| enter_training | `{}` | 发起一次游戏内导航，进入离线训练后 P2 控制保持关闭 |
+| control | 布尔值 `enabled` | 启用或关闭实验控制 |
+| setup | `character_id`、`control_type`、`color_id`、`costume_id` 至少一项 | 通过原生选人流程配置 P2，核对重建后的战斗与双方 HUD |
+| observe | `frames`（1–3600），可选对象 `metadata` | 只读采样指定帧数 |
+| sequence | `steps`，可选 `direction_mode`、`target_action`、`metadata` | 单侧每段传 `mask, frames`，双侧每段传 `p1_mask, p2_mask, frames`。整条序列使用同一格式，掩码 0–1023，总计最多 3600 帧 |
+| slots_export | `slot`（0–7） | 将当前 P2 角色的原生录制槽导出到回执 |
+| slots_import | `slot`、`inputs`（1–3600 个掩码） | 备份原内容，将原生录制数据写入已有容量的槽；容量不足时拒绝导入 |
+| play | `slot`、`frames`（1–3600），可选 `metadata` | 只启用指定槽，播放并采样，结束后恢复槽启用状态与权重 |
+| setting_guard | 整数 `value` | 使用运行时校验的防御枚举值，记录修改前后值 |
+| stop | `{}` | 停止本工具的回放或输入，中断采样，将待完成的配置或入场结束为结果未知 |
 
-## Results and evidence
+共享时间线要求每个战斗更新都收到双方输入回调，各自按自身朝向解释相对方向。回调缺失或战斗输入回读与写入不符时，序列失败，轨迹保留出错帧。`p1_requested_mask`、`p1_applied_mask` 和 `p1_applied_input_callbacks` 描述 P1，无前缀的对应字段和可选目标动作描述 P2。零掩码显式松开该侧全部按键。玩家操作 P1 时使用单侧格式。
 
-Capture terminal results include `trace_file` (bridge-relative path), `sample_count`, and completion reason. Traces are bounded JSON documents with metadata and samples. `initial_context.character_ids` contains the detected P1/P2 character IDs; optional `control_types` contains their native `InputType` values in the same order when both are readable. Record P1 and P2 inputs/state when readable; unavailable fields remain unavailable, not zero measurements. Record callback counters and action frames separately; counters are not claimed to be calibrated simulation ticks.
+公开输入位为上=1、下=2、右=4、左=8、LP=16、MP=32、HP=64、LK=128、MK=256、HK=512。上下、左右分别互斥。原生 `pl_input_new` 和 `pl_sw_new` 为左=4、右=8，适配器在写入和采样时转换。录制槽导入导出保留缓冲区原始值，其方向与回放行为仍待实机标定。
 
-Context inspection reads the native transition, asset-reload, setup and refresh flags once and exposes them as `training_state.transitioning`, `reloading`, `setup_finished`, and `refresh_requested`. Offline readiness requires false, false, true, and false respectively, plus the existing mode/object checks. Missing or unreadable flags leave the context unconfirmed. Native setup snapshots reuse this state rather than performing a separate readiness decision.
+脚本加载时控制关闭。`control {"enabled": true}` 要求确认离线训练上下文，先持久化接收回执再启用，后续输入与配置要求训练处于运行中。`control {"enabled": false}` 在任意上下文可用，释放输入与回放，以 `control_disabled` 结束活动序列或回放采样，将待完成配置或入场标记为 `unknown`。只读观察可继续。结果包含当前状态与 `cleanup_errors`，清理失败返回失败回执。游戏内面板共用该控制状态，受控玩家由序列格式决定。
 
-Each sample carries `diagnostics`, a map from measurement path (such as `p1.vital_new`) to a read error or `unavailable`, and `data_quality`:
+<a id="native-training-entry"></a>
 
-| data_quality | Meaning |
+### 进入离线训练
+
+`flow_status` 与 `flow_probe` 可在控制关闭和训练外只读使用。`flow_status` 返回可读的 `flow_map`、`main_flow`、`scene_id`、`transitioning`、`ui_flows`、`top_ui`、`ui_state` 和 `training`。原生对象缺失时对应值不可用。`flow_probe` 另附对象、原生类型和方法签名。
+
+`enter_training` 单独授权菜单导航，要求没有活动采样、配置或入场。它关闭控制、释放输入和回放，保存 `accepted` 后初始化入场状态。在 `re.on_pre_application_entry("UpdateBehavior", ...)` 中执行导航和就绪检查，在 `re.on_frame` 继续轮询文件。选人与设置确认沿用游戏已加载的值，按 `TeamId` 区分双方。队内索引 `PlayerIndex` 在两边都可能是 0。入场完成即结束导航，随后可用 `setup` 修改 P2。
+
+完成要求离线训练就绪，双方菜单、训练及流程描述符与实际角色和操作类型一致，连续完成的适配器观测还需显示战斗回调推进。进度与终态尽可能保留 `operation="enter_training"`、`stage`、`last_snapshot`、`events`、`elapsed_seconds`、`poll_count`、`native_request_cancellable=false`。就绪观测含 `players`，终态另含 `reason` 和 `cleanup_errors`。`status.entry` 返回待完成 ID、轮询次数与最近结果。
+
+原生异常、适配器达到 180 秒实际耗时或核心达到 18000 次更新轮询都返回 `unknown`，上限在更新回调中检查。停止、关闭控制或关闭脚本也会将入场结束为 `unknown`，取消后续导航；已经提交的游戏请求仍可能完成。重启恢复保留已有证据。识别到在线或不兼容模式返回 `failed` 和 `entry_unsupported_battle_mode`。每次原生调用前记录尝试事件，抛错时保留本次快照与事件，停止重试。事件表示已尝试调用，需回读才能确认游戏接受。
+
+Python 的 `game train` 只提交一次入场命令，随后核对离线训练未暂停，取得六条可读且回调推进的只读样本再报告就绪。客户端等待超时不会取消 Lua 请求。[操作与结果文件](deployment.md#自动启停与进入训练)
+
+<a id="sequence-directions"></a>
+
+### 序列方向
+
+`direction_mode` 作用于整条序列。
+
+| 值 | 水平位 | 换算时点 |
+|---|---|---|
+| `absolute`（默认） | 4=屏幕右，8=屏幕左 | 写入时转为原生位 |
+| `relative_initial` | 4=前，8=后 | 每侧整条序列沿用接收命令时基线中的朝向 |
+| `relative_current` | 4=前，8=后 | 各侧写入前在输入回调中读取当前朝向 |
+
+上下和攻击位保持原值。朝左时相对模式先互换 4 和 8，再把公开水平位转换为原生位。`relative_initial` 要求基线的 `initial_sample.p2.rl_dir` 可读且为布尔值。双侧位移检查确认 `rl_dir=true` 朝右、`false` 朝左。修正后的 P2 朝右完整位移复验见[验收范围](validation.md#当前验证范围)。
+
+`requested_mask` 保存所选模式下的公开值，`applied_mask` 保存回调实际写入的原生值。`pl_input_new` 与 `pl_sw_new` 保持原生编码。每位玩家的 `input_directions` 将 `pl_input_new` 解释为 `absolute_mask`、`relative_mask`、`absolute_direction`、`relative_direction` 与 `facing_right`。方向数字使用小键盘记法，5 为中立，绝对 6 为右，相对 6 为前。出现互斥方向位时数字方向不可用。
+
+<a id="target-action-observation"></a>
+
+### 目标动作观测
+
+可选 `target_action` 的结构为 `{"character_id": integer, "action_id": integer}`。两项均为 0–2147483647 的原生整数 ID，角色必须与当前 P2 匹配。调用方提供该角色目标招式的动作 ID。
+
+首帧输入前采集 `initial_sample`，阶段为 `initial_sample_phase="command_acceptance/pre"`；读取失败记入 `initial_sample_error`。以基线和逐帧前值比对 P2 动作。`action_events` 中的 `action_changed` 或 `same_action_frame_reset_candidate` 事件含 `sample_index`、`callback_tick`、`from_action_id`、`action_id` 以及可读时的 `action_frame_raw`。指定目标后，轨迹与终态回执都含 `target_result`。
+
+| `outcome` | 含义 |
 |---|---|
-| complete | All requested measurements were read |
-| partial | Both players have measurements, but some requested fields are unavailable |
-| unavailable | At least one player has no readable measurements; preserve this sample and fail the capture with `sample_unavailable`. A capture stopped before its first sample also has this quality |
+| `triggered` | 已观察到动作 ID 切入目标，首次位置见 `first_sample_index`、`first_callback_tick` |
+| `inconclusive` | 未观察到切入目标，同时存在中断、动作观测缺失或仅发现同 ID 帧回绕候选 |
+| `other_action` | 完整窗口中动作 ID 切换到了其他动作 |
+| `not_observed` | 完整窗口中未观察到切入目标的新动作转换 |
 
-The trace and terminal result aggregate the worst sample quality and the first diagnostic per measurement path. These values describe the captured fields, not whether their SF6 meaning has been calibrated. Reports display the quality and diagnostics.
+结果另含 `target`、`observation_completed`、`action_samples_complete`、`same_action_restart_candidate`。采样窗口完整后，即使清理出错导致命令失败，`observation_completed` 仍可为真。基线中已经执行的目标动作不计作新触发。同 ID 帧回绕需标定后才能确认重启。判定游戏内部指令识别是否成功需要独立的内部状态。
 
-REFramework JSON may encode empty Lua tables as `null`. The report reader normalizes explicit empty `samples` to an array and empty `metadata` / `diagnostics` to objects; a missing `samples` field and nonempty values of the wrong container type remain invalid. `metadata` contains caller declarations; runtime baseline, context and samples remain separate evidence.
+<a id="native-training-setup"></a>
 
-Read-only inspection and scripted-input ownership must be separated. Stop/reset must release only inputs owned by this tool. Completion, stop, callback errors and shutdown use the same cleanup operation: input release and playback restoration are each attempted, with failures collected in `cleanup_errors`. Native playback and direct injection must never run together. Capture buffers are written at completion, not synchronously flushed every frame. On context loss stop mutation and finalize with an explicit failure/interruption.
+### 原生训练配置
 
-The CLI's `report` command summarizes a single trace in player terminology. It defines its clock once in the method and uses one-based recorded frames for inputs and observed events. Input durations come from `steps[].frames`; actual readbacks come from the recorded samples. It preserves the source checksum, diagnostics and raw identifiers in a technical appendix. Character-specific action labels refer to the recorded build and calibrated observations. For a multi-trial investigation, use the [operator skill and report template](../skills/sf6-training-lab/SKILL.md). Timing calibration and sampling-phase checks are tracked in [validation](validation.md).
+`setup` 只修改 P2。控制须已启用，离线训练未暂停，初始菜单、描述符与实际玩家配置一致。至少传一项参数。整数范围 0–2147483647，`control_type` 只接受 0（经典）或 1（现代）。角色 ID 还需在固定普通名单（1–22、25–33）中，并匹配 `app.EPlayerType`。此校验只涉及枚举，DLC 角色和服装所有权另计。
+
+换角色时未指定的服装与颜色默认为 0，其余省略项保留原值。清理输入、保存 `accepted` 后，下一次 `UpdateBehavior` 通过 `MenuFunc.ChangeControlType` 排入 P2 模式变更，请求 `CharacterSelect` 并应用 `tf_SelectMenu`。原生选人流程按队伍确认角色，服装和颜色使用菜单自己的选项索引。若当前战斗和两侧 HUD 已匹配请求，可直接回读完成。
+
+选人和加载资源时返回 `running`。完成要求离线训练就绪、P1 配置保持原值，菜单、训练及流程描述符、mediator 与 HUD 一致，并连续两次观测匹配且战斗回调推进。重新入场会重置战斗状态。
+
+结果含 `before`、`desired`、`requested`、`last_snapshot`、`poll_count`、`start_callback_tick`、`native_request_attempted` 和 `native_request_cancellable=false`。`selection_events` 记录场景变化和队伍确认；快照中的 `hud_input_icons` 尽可能保留双方原始字形。实测版本中 `<TYPEICON n>` 表示经典，`<TYPEICON c>` 表示现代。终态另含 `reason`、`callback_tick` 和可能的 `cleanup_errors`。
+
+最多等待 1800 次 `UpdateBehavior` 轮询。超时、停止、关闭控制、P1 配置改变或原生异常均结束为 `unknown` 并关闭控制。停止会结束后续导航，游戏仍可能完成已提交的转场。恢复中的非终态回执保留已有记录，新请求前先重新读取当前配置。
+
+<a id="results-and-evidence"></a>
+
+## 结果与证据
+
+采样终态含相对桥目录的 `trace_file`、`sample_count` 和结束原因。轨迹是含元数据和有界样本的 JSON 文档。`initial_context.character_ids` 按 P1、P2 顺序存储检测到的角色 ID，双方均可读取时，`control_types` 以相同顺序存储原生 `InputType`。双方输入与状态按实际可读值保存，缺项与零值分开。回调序号与动作帧分别记录，逻辑帧时钟仍待标定。
+
+上下文一次读取原生标志 `training_state.transitioning`、`reloading`、`setup_finished`、`refresh_requested`。离线训练就绪要求四项依次为 false、false、true、false，并通过模式及对象检查。标志缺失或不可读时上下文保持未确认，配置快照复用该结果。
+
+每条样本的 `diagnostics` 按测量路径（如 `p1.vital_new`）记录读取错误或 `unavailable`。`data_quality` 的值如下。
+
+| 值 | 含义 |
+|---|---|
+| `complete` | 所请求字段全部可读 |
+| `partial` | 双方都有测量值，部分字段缺失 |
+| `unavailable` | 至少一侧无可读测量值。保留该样本并以 `sample_unavailable` 结束采样；第一条样本前即停止也使用该质量值 |
+
+轨迹与终态汇总最差样本质量及每个路径的首次诊断。报告列出可读字段与诊断。REFramework JSON 可能将空 Lua 表编码为 `null`。报告读取器将显式空 `samples` 规范为数组，将空 `metadata`、`diagnostics` 规范为对象。缺少 `samples` 或非空容器类型错误仍视为无效。`metadata` 是调用方声明，运行时基线、上下文及采样单独保存。
+
+控制关闭时可以只读观测。完成、停止、回调错误与脚本关闭共用清理流程，释放本工具输入、恢复回放并将错误记入 `cleanup_errors`。原生回放与脚本输入互斥。桥在采样结束时写入缓冲区。上下文失效时停止变更并记录中断。
+
+CLI 的 `report` 按玩家术语汇总单条轨迹，在方法部分说明计时口径，从第 1 帧起标记输入和观测事件。持续时间来自 `steps[].frames`，实际输入来自样本。技术附录保留来源校验和、诊断与原始 ID。角色招式名称对应实测版本及已标定的观测。多轮调查使用[操作 skill 与报告模板](../skills/sf6-training-lab/SKILL.md)，时序和采样阶段的复验见[验收说明](validation.md)。
