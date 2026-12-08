@@ -71,6 +71,8 @@ Live experiments use the same CLI. After deployment and input calibration, try t
 | Run offline checks or reproduce live tests | [Validation](docs/en/validation.md) |
 | Check dependency sources and licenses | [Third-party notices](THIRD_PARTY_NOTICES.md) |
 
+SF6-Lab’s original code and documentation are available under the [MIT License](LICENSE). For third-party components and adapted code, see the [third-party notices](THIRD_PARTY_NOTICES.md).
+
 Chinese is the default documentation language. English pages under `docs/en/` use the same filenames as their Chinese counterparts. When behavior changes, update command examples, protocol limits, and live coverage in both languages in the same change.
 
 ## Recording experiments

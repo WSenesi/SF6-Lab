@@ -76,6 +76,8 @@ python scripts/lab.py demo --output-dir artifacts/demo
 | 运行离线检查、准备实机验收 | [验证](docs/validation.md) |
 | 查第三方来源与许可 | [第三方说明](THIRD_PARTY_NOTICES.md) |
 
+SF6-Lab 的原创代码和文档采用 [MIT 许可证](LICENSE)。第三方组件及改编部分的署名与许可见[第三方说明](THIRD_PARTY_NOTICES.md)。
+
 文档以中文为默认版本，英文译本位于 `docs/en/`，同一主题使用相同文件名。功能变更时，在同一次修改中同步两版的命令示例、协议限制与实机验证范围。
 
 ## 使用原则
