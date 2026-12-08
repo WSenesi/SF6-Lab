@@ -2,7 +2,7 @@
 
 For game experiments, trace analysis and player-facing reports, use [sf6-training-lab](skills/sf6-training-lab/SKILL.md). It contains the operator commands, terminology and report template.
 
-This is an independent Git repository for isolated SF6 research. For tool maintenance read README.md, then docs/protocol.md for command changes or docs/deployment.md for installation changes. It is not a runtime dependency of MyFTG. MyFTG's isolated-research boundary applies; do not mark experiments as approved MyFTG design or verified SF6 behavior.
+For tool maintenance, start with [README.md](README.md). Use [the protocol](docs/protocol.md) for command changes and [the deployment guide](docs/deployment.md) for installation changes. Support claims about game behavior with observations from the tested SF6 build.
 
 - Confirm this repository's Git root before version-control operations. Do not commit, create a remote, or push unless requested.
 - Before writing or reviewing Lua, read [docs/coding-style.md](docs/coding-style.md); keep annotations consistent with the implementation and protocol.

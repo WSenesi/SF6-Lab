@@ -9,10 +9,9 @@ description: 在本机 Street Fighter 6 离线训练中运行后台实验。用�
 
 ## 找到本机实验环境
 
-从 MyFTG 或 SF6-Lab 根目录运行。Steam 已登录且本机已有部署时，可从部署清单取得游戏目录。
+从本工具仓库根目录运行。若从其他工作区调用，请将命令的工作目录设为本工具的实际检出目录。Steam 已登录且本机已有部署时，可从部署清单取得游戏目录。
 
 ```powershell
-if (Test-Path 'SF6-Lab/scripts/lab.py') { Set-Location -LiteralPath SF6-Lab }
 if (!(Test-Path 'scripts/lab.py')) { throw '请切换到 SF6-Lab 仓库根目录' }
 $locations = @(Get-ChildItem .local/deployments/*/manifest.json -ErrorAction SilentlyContinue |
     ForEach-Object { (Get-Content -Raw -Encoding UTF8 -LiteralPath $_.FullName | ConvertFrom-Json).game_dir } |
