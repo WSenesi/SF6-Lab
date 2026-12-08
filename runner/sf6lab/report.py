@@ -140,7 +140,15 @@ def _observations(trace: dict, samples: list, metadata: dict) -> list[str]:
         lines.append(f"- P2 的目标　{name}。{outcome}{when}。")
 
     steps = trace.get("steps")
-    if isinstance(steps, list) and steps:
+    shared = isinstance(steps, list) and bool(steps) and isinstance(steps[0], dict) and "p1_mask" in steps[0]
+    if shared:
+        mode = str(trace.get("direction_mode", "absolute"))
+        lines += ["", "## 双方计划输入", "", f"方向基准为{DIRECTION_MODES.get(mode, '未知')}。",
+                  "", "| 持续帧数 | P1 | P2 |", "|---:|---|---|"]
+        for step in steps:
+            labels = [_input_label(step[f"p{i}_mask"], mode, controls[i - 1], build) for i in (1, 2)]
+            lines.append(f"| {step['frames']} | {labels[0]} | {labels[1]} |")
+    elif isinstance(steps, list) and steps:
         mode = str(trace.get("direction_mode", "absolute"))
         lines += ["", "## P2 计划输入", "", f"方向基准为{DIRECTION_MODES.get(mode, '未知')}。",
                   "", "| 顺序 | 按法 | 持续帧数 |", "|---|---|---:|"]
@@ -151,13 +159,22 @@ def _observations(trace: dict, samples: list, metadata: dict) -> list[str]:
 
     input_labels = []
     if any(isinstance(s, dict) and "pl_input_new" in s for s in player_samples):
-        lines += ["", "## P2 实际输入回读", "", "| 帧号 | 游戏读到的输入 |", "|---|---|"]
+        header = ["| 帧号 | P1 | P2 |", "|---|---|---|"] if shared else ["| 帧号 | 游戏读到的输入 |", "|---|---|"]
+        lines += ["", "## 双方实际输入回读" if shared else "## P2 实际输入回读", "", *header]
         for player in player_samples:
             player = player if isinstance(player, dict) else {}
             input_labels.append(_input_label(player.get("pl_input_new"), "absolute", control, build,
                                              native=True, facing=player.get("rl_dir")))
         first_index = 1
-        for label, run in groupby(input_labels):
+        rows = input_labels
+        if shared:
+            rows = []
+            for sample, p2_label in zip(samples, input_labels):
+                p1 = (sample.get("p1") or {}) if isinstance(sample, dict) else {}
+                p1_label = _input_label(p1.get("pl_input_new"), "absolute", controls[0], build,
+                                        native=True, facing=p1.get("rl_dir"))
+                rows.append(f"{p1_label} | {p2_label}")
+        for label, run in groupby(rows):
             last_index = first_index + sum(1 for _ in run) - 1
             span = str(first_index) if first_index == last_index else f"{first_index}–{last_index}"
             lines.append(f"| {span} | {label} |")
@@ -222,6 +239,8 @@ def summarize(trace_path: Path, report_path: Path | None = None) -> str:
     update = "模拟战斗更新" if evidence == "mock" else "战斗更新"
     lines += [f"- 证据来源　{source}", f"- 实验方法　脚本每记录一次{update}计 1 帧，从第 1 帧起编号。",
               f"- 实际记录　{len(samples)} 帧，数据质量{quality}。"]
+    if trace.get("reason") and trace["reason"] != "completed":
+        lines.append(f"- 实验结束原因　{trace['reason']}")
     lines += _observations(trace, samples, metadata)
     trace_file = trace_path.resolve()
     report_dir = report_path.resolve().parent if report_path else Path.cwd()

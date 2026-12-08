@@ -36,7 +36,9 @@
 ---@field same_action_restart_candidate boolean Frame rollback alone does not prove a new action onset.
 
 ---@class SF6Lab.InputStep
----@field mask integer Native input bitmask interpreted using the sequence direction_mode.
+---@field mask? integer Legacy P2 input.
+---@field p1_mask? integer Shared P1 input.
+---@field p2_mask? integer Shared P2 input.
 ---@field frames integer Uncalibrated callback samples, not established simulation frames.
 
 ---@class SF6Lab.Command
@@ -77,6 +79,7 @@
 ---@field battle_hook boolean
 ---@field input_hook boolean
 ---@field character_hook? boolean
+---@field shared_sequence? boolean
 ---@field control_player? integer
 ---@field compatibility? string
 ---@field direction_mapping? string
@@ -92,6 +95,9 @@
 ---@field native_record_state? integer
 ---@field callback_tick? integer
 ---@field sample_index? integer
+---@field p1_requested_mask? integer
+---@field p1_applied_mask? integer
+---@field p1_applied_input_callbacks? integer
 ---@field requested_mask? integer
 ---@field applied_mask? integer Native mask last written by the input callback: left=4, right=8.
 ---@field evidence? string
@@ -185,7 +191,7 @@
 ---@class SF6Lab.GamePort
 ---@field context fun(self: SF6Lab.GamePort): SF6Lab.Context
 ---@field capabilities fun(self: SF6Lab.GamePort): SF6Lab.Capabilities
----@field set_input fun(self: SF6Lab.GamePort, input_mask: integer, direction_mode?: SF6Lab.DirectionMode, initial_facing?: boolean)
+---@field set_input fun(self: SF6Lab.GamePort, input_mask: integer, direction_mode?: SF6Lab.DirectionMode, initial_facing?: boolean, p1_mask?: integer, p1_facing?: boolean)
 ---@field input_confirmed fun(self: SF6Lab.GamePort): boolean
 ---@field release_input fun(self: SF6Lab.GamePort)
 ---@field sample fun(self: SF6Lab.GamePort): SF6Lab.Sample

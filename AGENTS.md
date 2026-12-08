@@ -6,7 +6,7 @@ For tool maintenance, start with [README.md](README.md). Use [the protocol](docs
 
 - Confirm this repository's Git root before version-control operations. Do not commit, create a remote, or push unless requested.
 - Before writing or reviewing Lua, read [docs/coding-style.md](docs/coding-style.md); keep annotations consistent with the implementation and protocol.
-- Default control belongs to P2; P1 stays with the human. Native playback and scripted input are mutually exclusive.
+- For unattended experiments the AI may control both players. When the user explicitly participates or tests personally, reserve P1 for them and control only P2. Consult the operator skill for current CLI capabilities. Native playback and scripted input are mutually exclusive.
 - Source lives here; the game directory holds deployment copies. Use the deployment manifest for install/rollback; preserve existing files and detect post-install edits.
 - Follow the user's current scope for live deployment and game operation. Read docs/validation.md for completed checks and pending live checks; automated tests use temporary directories and fake adapters.
 - Record game build, dependency versions, input sequence, initial settings, sampling phase, and evidence with experiments. Mock tests are not game compatibility validation.

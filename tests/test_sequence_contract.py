@@ -22,6 +22,14 @@ class SequenceProtocolTests(unittest.TestCase):
             with self.subTest(args=args), self.assertRaises(ValueError):
                 validate_command(make_command("control", args))
 
+    def test_shared_steps_require_both_players_for_the_entire_sequence(self):
+        shared = {"p1_mask": 0, "p2_mask": 16, "frames": 2}
+        validate_command(make_command("sequence", {"steps": [shared]}))
+        for step in ({"mask": 0, "frames": 1}, {"p1_mask": 0, "frames": 1},
+                     {**shared, "p1_mask": 12}, {**shared, "mask": 0}):
+            with self.subTest(step=step), self.assertRaises(ValueError):
+                validate_command(make_command("sequence", {"steps": [shared, step]}))
+
     def test_direction_modes_and_explicit_action_identity(self):
         steps = [{"mask": 6 | 16, "frames": 1}]
         validate_command(make_command("sequence", {"steps": steps}))
@@ -218,6 +226,22 @@ class SequenceRuntimeTests(unittest.TestCase):
             assert(store.traces.initial.direction_mode == "relative_initial")
         ''')
 
+    def test_shared_confirmation_and_release_preserve_newer_player_input(self):
+        self.lua.execute('''
+            local adapter, environment = require("sdk_fixture").new()
+            adapter:set_input(4, "relative_initial", false, 4, true)
+            adapter:inject_input(1)
+            assert(not adapter:input_confirmed())
+            adapter:inject_input(2)
+            assert(adapter:input_confirmed())
+            assert(environment.p1.fields.pl_input_new == 8 and environment.p2.fields.pl_input_new == 4)
+            environment.p1.fields.pl_input_new = 16
+            adapter:release_input()
+            assert(environment.p1.fields.pl_input_new == 16 and environment.p2.fields.pl_input_new == 0)
+            adapter:set_input(32, "absolute")
+            assert(adapter.inputs[1].pending_mask == nil)
+        ''')
+
     def test_adapter_direction_mapping_and_facing_policy(self):
         self.lua.execute('''
             local adapter, environment = require("sdk_fixture").new()
@@ -232,36 +256,36 @@ class SequenceRuntimeTests(unittest.TestCase):
 
             environment.p2.fields.rl_dir = false
             adapter:set_input(6 | 16, "absolute")
-            adapter:inject_p2()
+            adapter:inject_input(2)
             assert(environment.p2.fields.pl_input_new == 10 | 16)
             adapter:release_input()
 
             adapter:set_input(6 | 16, "relative_initial", false)
             environment.p2.fields.rl_dir = true
-            adapter:inject_p2()
+            adapter:inject_input(2)
             assert(environment.p2.fields.pl_input_new == 6 | 16)
             adapter:release_input()
 
             adapter:set_input(6 | 16, "relative_current")
-            adapter:inject_p2()
+            adapter:inject_input(2)
             assert(environment.p2.fields.pl_input_new == 10 | 16)
             environment.p2.fields.rl_dir = false
-            adapter:inject_p2()
+            adapter:inject_input(2)
             assert(environment.p2.fields.pl_input_new == 6 | 16)
-            assert(adapter.applied_mask == 6 | 16 and adapter.applied == 2)
+            assert(adapter.inputs[2].applied_mask == 6 | 16 and adapter.inputs[2].applied == 2)
             local sample = adapter:sample()
             assert(sample.p2.input_directions.relative_direction == 3)
             assert(sample.applied_mask == 6 | 16)
             assert(#environment.p1.writes == 0)
             adapter:release_input()
-            assert(adapter.applied == 0 and adapter.applied_mask == nil)
+            assert(adapter.inputs[2].applied == 0 and adapter.inputs[2].applied_mask == nil)
             assert(adapter:sample().applied_input_callbacks == 0)
             assert(not adapter:input_confirmed())
 
             environment.p2.fields.rl_dir = nil
             adapter:set_input(4, "relative_current")
             local writes = #environment.p2.writes
-            assert(not pcall(adapter.inject_p2, adapter))
+            assert(not pcall(adapter.inject_input, adapter, 2))
             assert(#environment.p2.writes == writes)
             assert(adapter:sample().diagnostics["p2.input_directions"] ~= nil)
         ''')

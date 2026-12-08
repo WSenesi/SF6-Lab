@@ -441,38 +441,38 @@ class LuaRuntimeTests(unittest.TestCase):
         self.check('''
             local adapter, environment = require("sdk_fixture").new()
             adapter:set_input(16)
-            adapter:inject_p2()
-            adapter:inject_p2()
+            adapter:inject_input(2)
+            adapter:inject_input(2)
             assert(adapter:input_confirmed() and environment.p2.fields.pl_input_new == 16 and #environment.p1.writes == 0)
 
             adapter:release_input()
             assert(environment.p2.fields.pl_input_new == 0)
 
             adapter:set_input(32)
-            adapter:inject_p2()
+            adapter:inject_input(2)
             environment.p2.fields.pl_input_new = 64
             adapter:release_input()
             assert(environment.p2.fields.pl_input_new == 64 and environment.p2.fields.pl_sw_new == 0)
 
             adapter:set_input(16)
-            adapter:inject_p2()
+            adapter:inject_input(2)
             local writes = #environment.p2.writes
             environment.rule.fields.GameMode = 18
             adapter:release_input()
-            assert(#environment.p2.writes == writes and adapter.pending_mask == nil and adapter.owned_input == nil)
+            assert(#environment.p2.writes == writes and adapter.inputs[2].pending_mask == nil and adapter.inputs[2].owned_input == nil)
         ''')
 
     def test_sdk_failed_release_remains_owned_for_retry(self):
         self.check('''
             local adapter, environment = require("sdk_fixture").new()
             adapter:set_input(16)
-            adapter:inject_p2()
+            adapter:inject_input(2)
             environment.p2.fail_field = "pl_sw_new"
-            assert(not pcall(adapter.release_input, adapter) and adapter.owned_input ~= nil)
+            assert(not pcall(adapter.release_input, adapter) and adapter.inputs[2].owned_input ~= nil)
 
             environment.p2.fail_field = nil
             adapter:release_input()
-            assert(environment.p2.fields.pl_input_new == 0 and environment.p2.fields.pl_sw_new == 0 and adapter.owned_input == nil)
+            assert(environment.p2.fields.pl_input_new == 0 and environment.p2.fields.pl_sw_new == 0 and adapter.inputs[2].owned_input == nil)
         ''')
 
     def test_all_lua_sources_compile(self):

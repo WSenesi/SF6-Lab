@@ -137,7 +137,7 @@ re.on_draw_ui(function()
 
     if imgui.tree_node("SF6 Lab") then
         local control_changed, control_enabled = imgui.checkbox(
-            "Enable P2 control (offline training only)",
+            "Enable scripted input (offline training only)",
             experiment_runtime.enabled
         )
         if control_changed then
@@ -146,7 +146,7 @@ re.on_draw_ui(function()
             end)
         end
 
-        if imgui.button("Stop experiment and release P2") then
+        if imgui.button("Stop experiment and release scripted input") then
             execute_safely(function()
                 stop_with_diagnostics("ui_stop")
             end)

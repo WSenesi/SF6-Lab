@@ -36,12 +36,7 @@
 ---@field character_ids table<integer, number>
 ---@field actual_control_types table<integer, number>
 ---@field input_callbacks integer
----@field applied integer
----@field pending_mask integer?
----@field pending_direction_mode SF6Lab.DirectionMode?
----@field initial_facing boolean?
----@field applied_mask integer?
----@field owned_input SF6Lab.InputOwnership?
+---@field inputs SF6Lab.PlayerInput[]
 ---@field playback SF6Lab.PlaybackOwnership?
 ---@field record fun(self: SF6Lab.GameAdapter): REFramework.ManagedObject
 ---@field record_state fun(self: SF6Lab.GameAdapter): number
@@ -164,7 +159,7 @@ function GameAdapter.new()
         character_ids = {},
         actual_control_types = {},
         input_callbacks = 0,
-        applied = 0,
+        inputs = { { applied = 0 }, { applied = 0 } },
     }, GameAdapter)
 end
 
@@ -175,6 +170,7 @@ function GameAdapter:capabilities()
         input_hook = self.hooks.input_hook,
         character_hook = self.hooks.character_hook,
         control_player = 2,
+        shared_sequence = true,
         compatibility = "unverified",
         direction_mapping = "native_left4_right8; rl_dir_true_right",
         guard_values = try_read(function()
@@ -363,25 +359,46 @@ function GameAdapter:input_directions(mask, rl_dir)
     }
 end
 
+---@class SF6Lab.PlayerInput
+---@field applied integer
+---@field pending_mask integer?
+---@field pending_direction_mode SF6Lab.DirectionMode?
+---@field initial_facing boolean?
+---@field applied_mask integer?
+---@field owned_input SF6Lab.InputOwnership?
+
+---@param state SF6Lab.PlayerInput
+---@param mask integer?
+---@param direction_mode SF6Lab.DirectionMode?
+---@param initial_facing boolean?
+local function prepare_input(state, mask, direction_mode, initial_facing)
+    state.pending_mask = mask
+    state.pending_direction_mode = direction_mode or "absolute"
+    state.initial_facing = initial_facing
+    state.applied = 0
+    state.applied_mask = nil
+end
+
 ---@param mask integer
 ---@param direction_mode SF6Lab.DirectionMode?
 ---@param initial_facing boolean?
-function GameAdapter:set_input(mask, direction_mode, initial_facing)
-    self.pending_mask = mask
-    self.pending_direction_mode = direction_mode or "absolute"
-    self.initial_facing = initial_facing
-    self.applied = 0
-    self.applied_mask = nil
+---@param p1_mask integer?
+---@param p1_facing boolean?
+function GameAdapter:set_input(mask, direction_mode, initial_facing, p1_mask, p1_facing)
+    prepare_input(self.inputs[2], mask, direction_mode, initial_facing)
+    prepare_input(self.inputs[1], p1_mask, direction_mode, p1_facing)
 end
 
 ---@return boolean
 function GameAdapter:input_confirmed()
-    return self.applied > 0
+    return self.inputs[2].applied > 0 and (self.inputs[1].pending_mask == nil or self.inputs[1].applied > 0)
 end
 
+---@param side integer
 ---@param context SF6Lab.Context? Reused only within the current input callback.
-function GameAdapter:inject_p2(context)
-    if self.pending_mask == nil then
+function GameAdapter:inject_input(side, context)
+    local state = self.inputs[side]
+    if state.pending_mask == nil then
         return
     end
 
@@ -394,15 +411,15 @@ function GameAdapter:inject_p2(context)
         error("native playback/recording started during sequence", 0)
     end
 
-    local _, player_two = self:players()
-    local before_input = require_value(as_number(player_two:get_field("pl_input_new")), "P2 input unavailable")
-    local before_switch = require_value(as_number(player_two:get_field("pl_sw_new")), "P2 switch input unavailable")
-    local applied_mask = self.pending_mask
+    local player = select(side, self:players())
+    local before_input = require_value(as_number(player:get_field("pl_input_new")), "player input unavailable")
+    local before_switch = require_value(as_number(player:get_field("pl_sw_new")), "player switch input unavailable")
+    local applied_mask = state.pending_mask
     ---@cast applied_mask integer
-    if self.pending_direction_mode ~= "absolute" then
-        local facing = self.initial_facing
-        if self.pending_direction_mode == "relative_current" then
-            facing = player_two:get_field("rl_dir")
+    if state.pending_direction_mode ~= "absolute" then
+        local facing = state.initial_facing
+        if state.pending_direction_mode == "relative_current" then
+            facing = player:get_field("rl_dir")
         end
 
         if type(facing) ~= "boolean" then
@@ -415,8 +432,8 @@ function GameAdapter:inject_p2(context)
     end
 
     applied_mask = swap_horizontal(applied_mask)
-    local prior_ownership = self.owned_input
-    if prior_ownership and prior_ownership.address == get_object_address(player_two) and prior_ownership.token == context.token then
+    local prior_ownership = state.owned_input
+    if prior_ownership and prior_ownership.address == get_object_address(player) and prior_ownership.token == context.token then
         if before_input == prior_ownership.mask then
             before_input = prior_ownership.before_input
         end
@@ -426,26 +443,27 @@ function GameAdapter:inject_p2(context)
         end
     end
 
-    self.owned_input = {
-        address = get_object_address(player_two),
+    state.owned_input = {
+        address = get_object_address(player),
         token = context.token,
         mask = applied_mask,
         before_input = before_input,
         before_switch = before_switch,
     }
-    player_two:set_field("pl_input_new", applied_mask)
-    player_two:set_field("pl_sw_new", applied_mask)
-    self.applied = self.applied + 1
-    self.applied_mask = applied_mask
+    player:set_field("pl_input_new", applied_mask)
+    player:set_field("pl_sw_new", applied_mask)
+    state.applied = state.applied + 1
+    state.applied_mask = applied_mask
 end
 
-function GameAdapter:release_input()
-    self.pending_mask = nil
-    self.pending_direction_mode = nil
-    self.initial_facing = nil
-    self.applied = 0
-    self.applied_mask = nil
-    local owned_input = self.owned_input
+local function release_side(self, side)
+    local state = self.inputs[side]
+    state.pending_mask = nil
+    state.pending_direction_mode = nil
+    state.initial_facing = nil
+    state.applied = 0
+    state.applied_mask = nil
+    local owned_input = state.owned_input
     if not owned_input then
         return
     end
@@ -453,26 +471,35 @@ function GameAdapter:release_input()
     local context = self:context()
     -- Never dereference a retained managed player after leaving the scene.
     if not context.offline_training or context.token ~= owned_input.token then
-        self.owned_input = nil
+        state.owned_input = nil
         return
     end
 
-    local _, player_two = self:players()
-    if get_object_address(player_two) ~= owned_input.address then
-        self.owned_input = nil
+    local player = select(side, self:players())
+    if get_object_address(player) ~= owned_input.address then
+        state.owned_input = nil
         return
     end
 
     -- Leave newer engine/third-party writes alone. Restore only still-owned fields.
-    if as_number(player_two:get_field("pl_input_new")) == owned_input.mask then
-        player_two:set_field("pl_input_new", owned_input.before_input)
+    if as_number(player:get_field("pl_input_new")) == owned_input.mask then
+        player:set_field("pl_input_new", owned_input.before_input)
     end
 
-    if as_number(player_two:get_field("pl_sw_new")) == owned_input.mask then
-        player_two:set_field("pl_sw_new", owned_input.before_switch)
+    if as_number(player:get_field("pl_sw_new")) == owned_input.mask then
+        player:set_field("pl_sw_new", owned_input.before_switch)
     end
 
-    self.owned_input = nil
+    state.owned_input = nil
+end
+
+
+function GameAdapter:release_input()
+    local p1_ok, p1_error = pcall(release_side, self, 1)
+    release_side(self, 2)
+    if not p1_ok then
+        error(p1_error, 0)
+    end
 end
 
 
@@ -546,8 +573,10 @@ function GameAdapter:sample()
         p1 = read_player_sample(player_one, "p1"),
         p2 = read_player_sample(player_two, "p2"),
         input_callbacks = self.input_callbacks,
-        applied_input_callbacks = self.applied,
-        applied_mask = self.applied_mask,
+        applied_input_callbacks = self.inputs[2].applied,
+        p1_applied_input_callbacks = self.inputs[1].applied,
+        p1_applied_mask = self.inputs[1].applied_mask,
+        applied_mask = self.inputs[2].applied_mask,
         native_record_state = read_measurement("native_record_state", function()
             return self:record_state()
         end),
@@ -630,18 +659,26 @@ function GameAdapter:install_hooks(experiment_runtime, run_protected, is_current
 
     self.hooks.input_hook = register_hook("nBattle.cPlayer", "pl_input_sub", function(arguments)
         local hook_storage = thread.get_hook_storage()
-        hook_storage.sf6_lab_p2 = false
+        hook_storage.sf6_lab_side = nil
         if not is_current_generation() or not experiment_runtime.active then
             return
         end
 
         run_protected(function()
-            local _, player_two = self:players()
-            hook_storage.sf6_lab_p2 = sdk.to_int64(arguments[2]) == player_two:get_address()
+            local p1, p2 = self:players()
+            local address = sdk.to_int64(arguments[2])
+            if address == p2:get_address() then
+                hook_storage.sf6_lab_side = 2
+            elseif self.inputs[1].pending_mask ~= nil and address == p1:get_address() then
+                hook_storage.sf6_lab_side = 1
+            end
         end)
     end, function(return_value)
-        if is_current_generation() and thread.get_hook_storage().sf6_lab_p2 then
-            self.input_callbacks = self.input_callbacks + 1
+        local side = thread.get_hook_storage().sf6_lab_side
+        if is_current_generation() and side then
+            if side == 2 then
+                self.input_callbacks = self.input_callbacks + 1
+            end
             run_protected(function()
                 local context = self:context()
                 if experiment_runtime.active and not experiment_runtime:check_active_context(context) then
@@ -649,7 +686,7 @@ function GameAdapter:install_hooks(experiment_runtime, run_protected, is_current
                     return
                 end
 
-                self:inject_p2(context)
+                self:inject_input(side, context)
             end)
         end
 

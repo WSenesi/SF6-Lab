@@ -1,6 +1,6 @@
 # SF6-Lab
 
-SF6 本地训练实验工具：AI 提交实验命令，游戏内 Lua 负责输入执行与状态采样，外部程序整理结果。默认由 AI 控制 P2，P1 保留人工操作。
+SF6 本地训练实验工具：AI 提交实验命令，游戏内 Lua 负责输入执行与状态采样，外部程序整理结果。无人值守实验默认允许 AI 控制双方；用户明确参与或亲自验证时，AI 仅控制 P2，P1 交给用户。`sequence` 支持共享时间线和双方逐帧回读；旧格式仍只写 P2。
 
 运行实验或分析已有轨迹，从 [sf6-training-lab 操作 skill](skills/sf6-training-lab/SKILL.md) 开始。它包含从启动到还原的命令、角色与输入速查，以及[调查报告模板](skills/sf6-training-lab/assets/experiment-report.md)。
 

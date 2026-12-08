@@ -302,7 +302,7 @@ class LuaAdapterTests(unittest.TestCase):
                 scenario.tm.fields._IsReqRefresh = value
                 assert(candidate:context().offline_training)
                 candidate:set_input(16)
-                candidate:inject_p2()
+                candidate:inject_input(2)
                 assert(#scenario.p2.writes == 2 and #scenario.p1.writes == 0)
             end
 
@@ -324,7 +324,7 @@ class LuaAdapterTests(unittest.TestCase):
 
                 assert(not context.offline_training and context.error == expected_error)
                 candidate:set_input(16)
-                candidate:inject_p2()
+                candidate:inject_input(2)
                 assert(#scenario.p2.writes == 0 and #scenario.p1.writes == 0)
             end
         ''')
@@ -346,17 +346,17 @@ class LuaAdapterTests(unittest.TestCase):
                     assert(not context.offline_training)
                     assert(context.training_state[case.key] == case.blocked)
                     candidate:set_input(16)
-                    candidate:inject_p2()
+                    candidate:inject_input(2)
                     assert(#scenario.p2.writes == 0)
                 end
 
                 owner.fields[case.field] = nil
                 assert(not candidate:context().offline_training)
-                candidate:inject_p2()
+                candidate:inject_input(2)
                 assert(#scenario.p2.writes == 0)
                 owner.fields[case.field] = not case.blocked
                 assert(candidate:context().offline_training)
-                candidate:inject_p2()
+                candidate:inject_input(2)
                 assert(#scenario.p2.writes == 2 and #scenario.p1.writes == 0)
             end
         ''')
@@ -409,6 +409,38 @@ class LuaAdapterTests(unittest.TestCase):
             ids = nil
             hooks["app.FBattleMediator.UpdateGameInfo"]({ [2] = mediator })
             assert(next(adapter.character_ids) == nil and next(adapter.actual_control_types) == nil)
+        ''')
+
+    def test_shared_frame_preserves_partial_evidence_and_releases_each_side(self):
+        self.prepare_complete_players()
+        self.lua.execute('''
+            adapter.hooks.input_hook = true
+            runtime:set_enabled(true)
+            for _, scenario in ipairs({ "missing", "changed" }) do
+                runtime:submit({
+                    schema = 1,
+                    id = scenario,
+                    op = "sequence",
+                    args = { steps = { { p1_mask = 16, p2_mask = 32, frames = 2 } } },
+                })
+                runtime:before_tick()
+                adapter:inject_input(1)
+                if scenario == "changed" then
+                    adapter:inject_input(2)
+                    environment.p2.fields.pl_input_new = 8
+                end
+                runtime:after_tick()
+                assert(runtime.active == nil and store.responses[scenario].status == "failed")
+                local trace = store.traces[scenario]
+                assert(#trace.samples == 1 and trace.samples[1].p1_applied_mask == 16)
+                assert(environment.p1.fields.pl_input_new == 0)
+                if scenario == "missing" then
+                    assert(trace.samples[1].applied_input_callbacks == 0)
+                else
+                    assert(trace.samples[1].p2.pl_input_new == 8 and trace.samples[1].applied_mask == 32)
+                    assert(environment.p2.fields.pl_input_new == 8)
+                end
+            end
         ''')
 
     def test_context_is_read_once_per_callback_and_rechecked_between_callbacks(self):

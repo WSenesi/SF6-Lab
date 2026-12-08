@@ -315,7 +315,7 @@ function ExperimentRuntime:require_context(requires_mutation)
     local context = self:context()
     require_condition(context.offline_training == true and context.token ~= nil, "offline training context unconfirmed")
     if requires_mutation then
-        require_condition(self.enabled, "enable P2 control with the control command or in-game panel first")
+        require_condition(self.enabled, "enable scripted input with the control command or in-game panel first")
         require_condition(context.paused ~= true, "close the pause/menu state before a mutation")
     end
 
@@ -367,7 +367,8 @@ function ExperimentRuntime:finish(reason, failed)
         schema = 1,
         id = capture.id,
         operation = capture.op,
-        player = 2,
+        players = capture.steps and capture.steps[1].p1_mask ~= nil and { 1, 2 } or nil,
+        player = (not capture.steps or capture.steps[1].p1_mask == nil) and 2 or nil,
         evidence = "unverified-runtime",
         phase = "BattleFlow.UpdateFrameMain/post",
         clock = "callback_ticks_uncalibrated",
@@ -801,17 +802,20 @@ function ExperimentRuntime:dispatch(command)
         end
 
         require_condition(is_dense_array(arguments.steps, 3600), "steps must be a dense nonempty array")
+        local shared = type(arguments.steps[1]) == "table" and arguments.steps[1].p1_mask ~= nil
         target_frames = 0
         for _, input_step in ipairs(arguments.steps) do
             require_condition(
                 type(input_step) == "table"
-                    and is_input_mask(input_step.mask)
+                    and ((shared and is_input_mask(input_step.p1_mask) and is_input_mask(input_step.p2_mask))
+                        or (not shared and is_input_mask(input_step.mask)))
                     and is_integer_in_range(input_step.frames, 1, 3600),
                 "invalid sequence step"
             )
 
             for key in pairs(input_step) do
-                require_condition(key == "mask" or key == "frames", "unknown step field")
+                require_condition(key == "frames" or (shared and (key == "p1_mask" or key == "p2_mask"))
+                    or (not shared and key == "mask"), "unknown step field")
             end
 
             target_frames = target_frames + input_step.frames
@@ -938,6 +942,10 @@ function ExperimentRuntime:dispatch(command)
         if arguments.direction_mode == "relative_initial" then
             require_condition(initial_sample ~= nil and initial_sample.p2 ~= nil
                 and type(initial_sample.p2.rl_dir) == "boolean", "initial P2 facing unavailable")
+            if arguments.steps[1].p1_mask ~= nil then
+                require_condition(initial_sample.p1 and type(initial_sample.p1.rl_dir) == "boolean",
+                    "initial P1 facing unavailable")
+            end
         end
     end
 
@@ -1037,8 +1045,10 @@ function ExperimentRuntime:before_tick()
         ---@cast input_steps SF6Lab.InputStep[]
         local initial_facing = capture.initial_sample and capture.initial_sample.p2
             and capture.initial_sample.p2.rl_dir
+        local step = input_steps[capture.step]
+        local p1_facing = capture.initial_sample and capture.initial_sample.p1 and capture.initial_sample.p1.rl_dir
         local input_prepared, input_error = pcall(self.game.set_input, self.game,
-            input_steps[capture.step].mask, capture.direction_mode, initial_facing)
+            step.mask or step.p2_mask, capture.direction_mode, initial_facing, step.p1_mask, p1_facing)
         if not input_prepared then
             self:finish(tostring(input_error), true)
         end
@@ -1058,7 +1068,8 @@ function ExperimentRuntime:after_tick()
         return
     end
 
-    if capture.op == "sequence" and not self.game:input_confirmed() then
+    local shared = capture.steps and capture.steps[1].p1_mask ~= nil
+    if capture.op == "sequence" and not shared and not self.game:input_confirmed() then
         self:finish("P2 input callback was not observed within battle callback", true)
         return
     end
@@ -1074,7 +1085,9 @@ function ExperimentRuntime:after_tick()
     if capture.op == "sequence" then
         local input_steps = capture.steps
         ---@cast input_steps SF6Lab.InputStep[]
-        sample_or_error.requested_mask = input_steps[capture.step].mask
+        local step = input_steps[capture.step]
+        sample_or_error.requested_mask = step.mask or step.p2_mask
+        sample_or_error.p1_requested_mask = step.p1_mask
     end
 
     capture.samples[#capture.samples + 1] = sample_or_error
@@ -1096,6 +1109,26 @@ function ExperimentRuntime:after_tick()
 
     if sample_or_error.data_quality == "partial" then
         capture.data_quality = "partial"
+    end
+
+    if shared then
+        local failure
+        if not self.game:input_confirmed() then
+            failure = "missing player input callback"
+        else
+            for side = 1, 2 do
+                local player = sample_or_error["p" .. side]
+                local applied = side == 1 and sample_or_error.p1_applied_mask or sample_or_error.applied_mask
+                if not player or player.pl_input_new ~= applied or player.pl_sw_new ~= applied then
+                    failure = "P" .. side .. " battle input differs from injected input"
+                    break
+                end
+            end
+        end
+        if failure then
+            self:finish(failure .. " at shared frame " .. #capture.samples, true)
+            return
+        end
     end
 
     if #capture.samples >= capture.frames then

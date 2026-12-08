@@ -27,19 +27,21 @@ An absent receipt is distinct from an existing empty receipt. REFramework `fs.re
 | flow_status | `{}` | Read current game/UI flow and training context, including outside training |
 | flow_probe | `{}` | Read current flow objects, fields and method signatures for navigation diagnosis |
 | enter_training | `{}` | Explicitly request finite native navigation into offline training; leaves P2 control disabled |
-| control | `enabled` (boolean) | Enable or disable P2 mutation through the local bridge |
+| control | `enabled` (boolean) | Enable or disable experiment control through the local bridge |
 | setup | One or more of `character_id`, `control_type`, `color_id`, `costume_id` | Configure P2 through native fighter selection and verify the rebuilt battle and both HUD control icons |
 | observe | `frames` (1–3600), optional `metadata` object | Bounded sampling without input injection |
-| sequence | `steps`, optional `direction_mode`, `target_action`, `metadata` | P2 only: each step has `mask` (0–1023) and `frames` (1–3600); total at most 3600 |
+| sequence | `steps`, optional `direction_mode`, `target_action`, `metadata` | Use either `mask, frames` (P2 only) or `p1_mask, p2_mask, frames` (both) throughout. Masks are 0–1023. Total at most 3600 frames. |
 | slots_export | `slot` (0–7) | Export one P2 character's native slot into response result |
 | slots_import | `slot`, `inputs` (1–3600 masks) | Copy raw native recording-buffer values into an already allocated slot; back up replaced contents; never enter recording mode to allocate |
 | play | `slot`, `frames` (1–3600), optional `metadata` | Enable only selected slot and start native playback for a bounded capture; stop and restore activation/weights afterward |
 | setting_guard | `value` (integer) | Apply a runtime-validated native guard enum value; record before/after; no invented universal enum constants |
 | stop | `{}` | Stop owned playback/input, interrupt a capture, or end pending setup/entry as unknown |
 
+Shared steps require both input callbacks in each battle update. Relative directions use each player's own facing. A missing callback or a battle readback that differs from the injected value ends the sequence with a failed receipt and the partial frame in its trace. `p1_requested_mask`, `p1_applied_mask`, and `p1_applied_input_callbacks` describe P1. The unprefixed input fields and optional target still describe P2. A zero mask explicitly releases that player's buttons. Use legacy single-player steps to leave P1 untouched.
+
 Public sequence masks use up=1, down=2, right=4, left=8. LP=16, MP=32, HP=64, LK=128, MK=256, HK=512. Reject up+down and left+right. Live `pl_input_new` / `pl_sw_new` fields use the opposite horizontal bits: left=4 and right=8; the adapter converts at the injection and sampling boundary. Native slot export/import preserves raw recording-buffer values without this conversion; slot direction semantics and playback still require live calibration.
 
-Control defaults to disabled on load. `control {"enabled": true}` requires a confirmed offline training context and persists an accepted receipt before enabling. Subsequent P2 mutations also require an unpaused context. `control {"enabled": false}` is available in any context: it releases owned input and playback, ends an active sequence or playback capture with `control_disabled`, finalizes pending setup/entry as `unknown`, and leaves an active read-only observation running. The result contains the current status and `cleanup_errors`; cleanup failure produces a failed response. The optional in-game toggle shares the same control state. No P1 control argument exists.
+Control defaults to disabled on load. `control {"enabled": true}` requires a confirmed offline training context and persists an accepted receipt before enabling. Subsequent P2 mutations also require an unpaused context. `control {"enabled": false}` is available in any context: it releases owned input and playback, ends an active sequence or playback capture with `control_disabled`, finalizes pending setup/entry as `unknown`, and leaves an active read-only observation running. The result contains the current status and `cleanup_errors`; cleanup failure produces a failed response. The optional in-game toggle shares the same control state. Player ownership is selected by the sequence format.
 
 ### Native training entry
 
@@ -62,8 +64,8 @@ The Python `game train` command submits one entry request, checks an unpaused of
 | Value | Horizontal mask meaning | Conversion time |
 |---|---|---|
 | `absolute` (default) | 4=right, 8=left | No facing-based conversion; public-to-native conversion at injection |
-| `relative_initial` | 4=forward, 8=back | Uses P2 facing in the command-acceptance baseline for every step |
-| `relative_current` | 4=forward, 8=back | Reads P2 facing in each input hook before writing |
+| `relative_initial` | 4=forward, 8=back | Uses each controlled player's facing in the command-acceptance baseline for every step |
+| `relative_current` | 4=forward, 8=back | Reads the controlled player's facing in its input hook before writing |
 
 Vertical and attack bits retain their values. A relative sequence swaps bits 4 and 8 when the applicable facing is left, then converts public horizontal bits to native bits before writing. `relative_initial` requires a readable boolean `initial_sample.p2.rl_dir`. Live displacement checks on both sides established `rl_dir=true` as right-facing and `false` as left-facing, with native left=4/right=8. The corrected conversion implementation still requires a deployed end-to-end check; see [validation](validation.md).
 

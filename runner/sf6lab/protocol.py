@@ -96,10 +96,13 @@ def validate_command(command: dict) -> dict:
         if not isinstance(steps, list) or not 1 <= len(steps) <= 3600:
             raise ValueError("steps must contain 1..3600 steps")
         total = 0
+        shared = isinstance(steps[0], dict) and "p1_mask" in steps[0]
+        keys = {"p1_mask", "p2_mask", "frames"} if shared else {"mask", "frames"}
         for step in steps:
-            if not isinstance(step, dict) or set(step) != {"mask", "frames"}:
-                raise ValueError("Each step must contain only mask and frames")
-            input_mask(step["mask"])
+            if not isinstance(step, dict) or set(step) != keys:
+                raise ValueError(f"Each step must contain {sorted(keys)}")
+            for key in keys - {"frames"}:
+                input_mask(step[key])
             total += integer(step["frames"], "frames", 1, 3600)
         if total > 3600:
             raise ValueError("A sequence may last at most 3600 input samples")
