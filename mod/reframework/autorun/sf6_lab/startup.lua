@@ -269,6 +269,7 @@ return function(GameAdapter)
     ---@field ready_ticks integer
     ---@field stage string?
     ---@field title_decided boolean?
+    ---@field mailbox_cancelled boolean?
     ---@field mode_selected boolean?
     ---@field mode_decided boolean?
     ---@field training_decided boolean?
@@ -366,6 +367,24 @@ return function(GameAdapter)
                 elapsed_seconds = result.elapsed_seconds,
             }
             read_field(entry.element, "_Curt"):call("EventDecide", false)
+        end
+
+        if flow_snapshot.main_flow == "app.menu.ModeSelectMain"
+            and flow_snapshot.top_ui == "app.UIFlowMailBox.UIFlowParam"
+            and flow_snapshot.ui_state == "app.UIFlowMailBox.UIFlowMailList"
+            and not state.mailbox_cancelled then
+            local entry = flow_objects().ui_flows[1]
+            local agent = read_field(entry.param, "<Agent>k__BackingField")
+            local delegates = read_field(agent, "<InputDelegates>k__BackingField")
+            if type_name(delegates) == "app.UIFlowMailBox.UIFlowMailList.InputDelegates"
+                and agent:call("get_IsEnableInput") then
+                state.mailbox_cancelled = true
+                state.events[#state.events + 1] = {
+                    action = "mailbox.EventCancel",
+                    elapsed_seconds = result.elapsed_seconds,
+                }
+                delegates:call("EventCancel")
+            end
         end
 
         if flow_snapshot.ui_state == "app.UIFlowModeSelectHit.Wait" and not state.mode_decided then

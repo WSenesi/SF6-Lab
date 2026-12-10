@@ -49,6 +49,8 @@ Control defaults to disabled on load. `control {"enabled": true}` requires a con
 
 ### Native training entry
 
+If the main menu opens the mailbox during entry, the script waits until the topmost mail list accepts input, calls its native cancel event once, and records `mailbox.EventCancel` in `events`. Navigation continues from the next observed screen.
+
 `flow_status` and `flow_probe` are read-only and require neither enabled control nor an existing training context. `flow_status` returns available `flow_map`, `main_flow`, `scene_id`, `transitioning`, `ui_flows`, `top_ui`, `ui_state`, and `training` context. Missing native objects leave their values unavailable. `flow_probe` adds descriptions of the current objects and native types; method signatures are included for inspection.
 
 `enter_training` is a separate authorization to navigate game menus. It requires no active capture, setup or entry, disables P2 control, releases owned input/playback, and persists `accepted` before initializing entry state. Native navigation and readiness polling run only in `re.on_pre_application_entry("UpdateBehavior", ...)`; the ordinary file mailbox continues in `re.on_frame`. Character and settings confirmation accepts the values currently loaded by the game. The two sides are tracked by `TeamId`; `PlayerIndex` is an index within a team and can be 0 for both sides. Navigation ends when the request completes. Use `setup` in training to change the P2 configuration.

@@ -524,6 +524,45 @@ class StartupAdapterTests(unittest.TestCase):
             assert(#environment.native_calls == 0 and environment.setup_checks == 0)
         ''')
 
+    def test_entry_cancels_ready_mail_list_once_then_resumes_mode_selection(self):
+        self.lua.execute('''
+            set_ui_flows({ "app.UIFlowMailBox.UIFlowParam" })
+            environment.singletons["app.bFlowManager"] = object("manager", {
+                m_flow_work = object("work", { MainFlow = object("app.menu.ModeSelectMain") }),
+            })
+            local handle = environment.handles.fields._items[0]
+            local element = object("element", { _Curt = object("app.UIFlowMailBox.UIFlowMailText") })
+            handle.fields["<Element>k__BackingField"] = element
+            local delegates = object("app.UIFlowMailBox.UIFlowMailList.InputDelegates")
+            local calls = 0
+            delegates.call = function(_, method)
+                assert(method == "EventCancel")
+                calls = calls + 1
+            end
+            local agent = object("app.UIAgent", { ["<InputDelegates>k__BackingField"] = delegates })
+            local enabled = true
+            agent.call = function(_, method)
+                assert(method == "get_IsEnableInput")
+                return enabled
+            end
+            handle.fields["<Param>k__BackingField"].fields["<Agent>k__BackingField"] = agent
+            state = adapter:begin_entry()
+            adapter:poll_entry(state)
+            enabled = false
+            element.fields._Curt = object("app.UIFlowMailBox.UIFlowMailList")
+            adapter:poll_entry(state)
+            assert(calls == 0)
+            enabled = true
+            adapter:poll_entry(state)
+            adapter:poll_entry(state)
+            assert(calls == 1 and state.events[#state.events].action == "mailbox.EventCancel")
+        ''')
+        self.prepare_menu_route("mode")
+        self.lua.execute('''
+            adapter:poll_entry(state)
+            assert(state.mode_selected)
+        ''')
+
     def test_incompatible_battle_mode_fails_before_any_title_navigation(self):
         for context_error in ("online mode", "network mode incompatible with offline training"):
             with self.subTest(context_error=context_error):

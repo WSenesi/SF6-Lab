@@ -57,6 +57,8 @@
 
 ### 进入离线训练
 
+入场时若主菜单自动打开邮件列表，脚本等待顶层列表可接收输入，调用一次该列表的原生返回事件，并在 `events` 中记录 `mailbox.EventCancel`。随后按新的顶层界面继续导航。
+
 `flow_status` 与 `flow_probe` 可在控制关闭和训练外只读使用。`flow_status` 返回可读的 `flow_map`、`main_flow`、`scene_id`、`transitioning`、`ui_flows`、`top_ui`、`ui_state` 和 `training`。原生对象缺失时对应值不可用。`flow_probe` 另附对象、原生类型和方法签名。
 
 `enter_training` 单独授权菜单导航，要求没有活动采样、配置或入场。它关闭控制、释放输入和回放，保存 `accepted` 后初始化入场状态。在 `re.on_pre_application_entry("UpdateBehavior", ...)` 中执行导航和就绪检查，在 `re.on_frame` 继续轮询文件。选人与设置确认沿用游戏已加载的值，按 `TeamId` 区分双方。队内索引 `PlayerIndex` 在两边都可能是 0。入场完成即结束导航，随后可用 `setup` 修改 P2。
