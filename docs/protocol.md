@@ -28,6 +28,8 @@
 
 <a id="operations"></a>
 
+`observe` 和 `sequence` 可传布尔参数 `capture_boxes`（默认关闭）。例如 `{"frames":60,"capture_boxes":true}`。双方每帧的 `super_gauge_raw` 是原生 Super 槽读数。开启后，`p1.boxes`、`p2.boxes` 和 `projectiles` 各含 `count` 与 `items`，零项以 `count=0` 判断。矩形保存原始偏移、尺寸和类别 `attack`、`hurt`、`push`、`clash_candidate` 或 `other`。道具条目记录 `owner`、本次采集内的 `track_id`、槽位、原始坐标、动作 ID 和同格式的框。以同槽连续观测到的同对象及阵营关联各帧；采样之间未观察到的槽位复用无法区分。字段读取失败见 `diagnostics`。判定结果用生命、硬直等读数交叉核对。
+
 ## 操作
 
 | op | args | 行为 |

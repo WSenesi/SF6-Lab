@@ -172,6 +172,11 @@ function Fixture.new()
 
     local battle_type = {
         get_field = function(_, name)
+            if name == "Team" then
+                return { get_data = function()
+                    return { mcTeam = { [0] = { mSuperGauge = 123 }, [1] = { mSuperGauge = 456 } } }
+                end }
+            end
             if name == "Player" then
                 return {
                     get_data = function()

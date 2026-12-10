@@ -505,8 +505,81 @@ end
 
 -- Observations preserve dynamically available SDK values without inventing defaults.
 
+local function read_collision_boxes(object)
+    local infos = object.mpActParam.Collision.Infos
+    local items = infos._items
+    local boxes = { count = 0, items = {} }
+    for index = 0, infos._size - 1 do
+        local rect = items[index]
+        if rect then
+            local kind = "other"
+            if rect:get_field("HitPos") ~= nil then
+                if rect.TypeFlag > 0 then
+                    kind = "attack"
+                elseif rect.GuardBit == 0 and rect.PoseBit == 0 and rect.CondFlag ~= 0x2C0 then
+                    kind = "clash_candidate"
+                end
+            elseif rect:get_field("Attr") ~= nil then
+                kind = "push"
+            elseif rect:get_field("HitNo") ~= nil and rect.TypeFlag > 0 then
+                kind = "hurt"
+            end
+
+            boxes.count = boxes.count + 1
+            boxes.items[boxes.count] = {
+                kind = kind,
+                type_flag = rect:get_field("TypeFlag"),
+                offset_x_raw = rect.OffsetX.v,
+                offset_y_raw = rect.OffsetY.v,
+                size_x_raw = rect.SizeX.v,
+                size_y_raw = rect.SizeY.v,
+            }
+        end
+    end
+
+    return boxes
+end
+
+local function read_projectiles(tracks)
+    local work = sdk.find_type_definition("gBattle"):get_field("Work"):get_data(nil)
+    local current_slots = {}
+    local projectiles = { count = 0, items = {} }
+    for slot, object in pairs(work.Global_work) do
+        if object and not object:get_IsR0Die() and object.mpActParam and object.owner_add ~= nil then
+            local team_one = object:get_IsTeam1P()
+            local side = object.pl_no
+            if (side == 0 or side == 1) and team_one == (side == 0) then
+                local prior = tracks.slots[slot]
+                local address = object:get_address()
+                if not prior or prior.address ~= address or prior.side ~= side then
+                    prior = { id = tracks.next_id, address = address, side = side }
+                    tracks.next_id = tracks.next_id + 1
+                end
+
+                current_slots[slot] = prior
+                projectiles.count = projectiles.count + 1
+                projectiles.items[projectiles.count] = {
+                    track_id = prior.id,
+                    slot = slot,
+                    owner = side == 0 and "p1" or "p2",
+                    position_x_raw = object.pos.x.v,
+                    position_y_raw = object.pos.y.v,
+                    action_id = object.mActionId,
+                    boxes = read_collision_boxes(object),
+                }
+            elseif side == 0 or side == 1 then
+                error("projectile ownership disagrees at slot " .. tostring(slot))
+            end
+        end
+    end
+
+    tracks.slots = current_slots
+    return projectiles
+end
+
+---@param projectile_tracks? table
 ---@return SF6Lab.Sample
-function GameAdapter:sample()
+function GameAdapter:sample(projectile_tracks)
     ---@type table<string, string>
     local diagnostics = {}
 
@@ -584,7 +657,31 @@ function GameAdapter:sample()
         data_quality = "complete",
     }
 
-    if next(sample.p1) == nil or next(sample.p2) == nil then
+    local players_unavailable = next(sample.p1) == nil or next(sample.p2) == nil
+    local teams = read_measurement("teams", function()
+        return sdk.find_type_definition("gBattle"):get_field("Team"):get_data(nil).mcTeam
+    end)
+    if teams then
+        for index, side in ipairs({ "p1", "p2" }) do
+            sample[side].super_gauge_raw = read_measurement(side .. ".super_gauge_raw", function()
+                return as_number(teams[index - 1].mSuperGauge)
+            end)
+        end
+    end
+
+    if projectile_tracks then
+        sample.p1.boxes = read_measurement("p1.boxes", function()
+            return read_collision_boxes(player_one)
+        end)
+        sample.p2.boxes = read_measurement("p2.boxes", function()
+            return read_collision_boxes(player_two)
+        end)
+        sample.projectiles = read_measurement("projectiles", function()
+            return read_projectiles(projectile_tracks)
+        end)
+    end
+
+    if players_unavailable then
         sample.data_quality = "unavailable"
     elseif next(diagnostics) ~= nil then
         sample.data_quality = "partial"

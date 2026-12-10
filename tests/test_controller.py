@@ -4,7 +4,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runner"))
-from sf6lab.protocol import make_command, MAX_COMMAND_BYTES
+from sf6lab.protocol import make_command, validate_command, MAX_COMMAND_BYTES
 from sf6lab.transport import Bridge, OutcomeUnknown, atomic_json
 from sf6lab.report import summarize
 from sf6lab.cli import main
@@ -21,6 +21,16 @@ class ControllerTests(unittest.TestCase):
                 with self.subTest(args=args), self.assertRaises(ValueError):
                     bridge.submit(make_command("sequence", args))
             self.assertFalse((Path(tmp) / "command.json").exists())
+
+    def test_capture_boxes_is_an_optional_boolean_for_observe_and_sequence(self):
+        for op, args in (("observe", {"frames": 1}),
+                         ("sequence", {"steps": [{"mask": 0, "frames": 1}]})):
+            for enabled in (False, True):
+                validate_command(make_command(op, {**args, "capture_boxes": enabled}))
+            with self.assertRaises(ValueError):
+                validate_command(make_command(op, {**args, "capture_boxes": 1}))
+        with self.assertRaises(ValueError):
+            validate_command(make_command("status", {"capture_boxes": True}))
 
     def test_ids_cannot_escape_bridge(self):
         with tempfile.TemporaryDirectory() as tmp:

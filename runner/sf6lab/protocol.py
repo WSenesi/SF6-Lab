@@ -52,14 +52,16 @@ def validate_command(command: dict) -> dict:
         "flow_status": set(), "flow_probe": set(), "enter_training": set(),
         "control": {"enabled"},
         "setup": {"character_id", "control_type", "color_id", "costume_id"},
-        "observe": {"frames", "metadata"},
-        "sequence": {"steps", "metadata", "direction_mode", "target_action"},
+        "observe": {"frames", "metadata", "capture_boxes"},
+        "sequence": {"steps", "metadata", "direction_mode", "target_action", "capture_boxes"},
         "slots_export": {"slot"}, "slots_import": {"slot", "inputs"},
         "play": {"slot", "frames", "metadata"},
         "setting_guard": {"value"},
     }[op]
     if set(args) - allowed:
         raise ValueError(f"Unexpected {op} arguments: {sorted(set(args) - allowed)}")
+    if "capture_boxes" in args and type(args["capture_boxes"]) is not bool:
+        raise ValueError("capture_boxes must be a boolean")
     if "metadata" in args and not isinstance(args["metadata"], dict):
         raise ValueError("metadata must be an object")
     if op == "control" and type(args.get("enabled")) is not bool:

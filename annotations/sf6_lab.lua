@@ -88,6 +88,7 @@
 ---@class SF6Lab.Sample
 ---@field p1 table<string, any> Raw readable measurements; omitted fields are unavailable.
 ---@field p2 table<string, any>
+---@field projectiles? table
 ---@field data_quality SF6Lab.DataQuality Quality of the requested measurements, not game compatibility.
 ---@field diagnostics table<string, string> Measurement path to read error or unavailable reason.
 ---@field input_callbacks integer
@@ -120,6 +121,7 @@
 ---@field steps? SF6Lab.InputStep[]
 ---@field direction_mode? SF6Lab.DirectionMode
 ---@field target_action? SF6Lab.TargetAction
+---@field projectile_tracks? table
 ---@field initial_sample? SF6Lab.Sample
 ---@field initial_sample_error? string
 ---@field slot? integer
@@ -194,7 +196,7 @@
 ---@field set_input fun(self: SF6Lab.GamePort, input_mask: integer, direction_mode?: SF6Lab.DirectionMode, initial_facing?: boolean, p1_mask?: integer, p1_facing?: boolean)
 ---@field input_confirmed fun(self: SF6Lab.GamePort): boolean
 ---@field release_input fun(self: SF6Lab.GamePort)
----@field sample fun(self: SF6Lab.GamePort): SF6Lab.Sample
+---@field sample fun(self: SF6Lab.GamePort, projectile_tracks?: table): SF6Lab.Sample
 ---@field playback_idle fun(self: SF6Lab.GamePort): boolean
 ---@field export_slot fun(self: SF6Lab.GamePort, slot_index: integer): SF6Lab.SlotSnapshot
 ---@field import_slot fun(self: SF6Lab.GamePort, slot_index: integer, inputs: integer[])

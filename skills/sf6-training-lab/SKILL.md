@@ -7,6 +7,8 @@ description: 在本机 Street Fighter 6 离线训练中运行后台实验。用�
 
 使用 Python 3.11+ 和 `scripts/lab.py`。游戏操作和读取均走文件桥。无人值守实验默认允许 AI 控制 P1 和 P2。用户明确表示要亲自验证或参与实验时，P1 留给用户，AI 只操作 P2。双控使用共享时间线，整条序列的每段都传 `p1_mask`、`p2_mask`、`frames`。真人参与时每段只传 `mask`、`frames`，P1 完全由玩家操作。仅分析已有轨迹时直接跳到「写报告」，可在游戏关闭时完成。
 
+`observe` 和 `sequence` 可传布尔参数 `capture_boxes`（默认关闭）。例如 `{"frames":60,"capture_boxes":true}`。双方每帧的 `super_gauge_raw` 是原生 Super 槽读数。开启后，`p1.boxes`、`p2.boxes` 和 `projectiles` 各含 `count` 与 `items`，零项以 `count=0` 判断。矩形保存原始偏移、尺寸和类别 `attack`、`hurt`、`push`、`clash_candidate` 或 `other`。道具条目记录 `owner`、本次采集内的 `track_id`、槽位、原始坐标、动作 ID 和同格式的框。以同槽连续观测到的同对象及阵营关联各帧；采样之间未观察到的槽位复用无法区分。字段读取失败见 `diagnostics`。判定结果用生命、硬直等读数交叉核对。
+
 ## 找到本机实验环境
 
 从本工具仓库根目录运行。若从其他工作区调用，请将命令的工作目录设为本工具的实际检出目录。Steam 已登录且本机已有部署时，可从部署清单取得游戏目录。

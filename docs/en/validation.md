@@ -17,6 +17,10 @@ The baseline is local offline training on Steam build `25071972`. Background mea
 | Recording slots and guard settings | A native slot was exported. A guard value was written and restored. | Import and actual playback, the guard menu and the dummy’s response to an attack. |
 | Report data | Traces include the baseline, planned and observed input, facing, action events, termination reason, and missing-field diagnostics. | Full environment and initial settings, and calibration of battle callbacks against SF6 simulation frames. |
 
+### Super gauges, collision boxes and projectiles
+
+With the window minimized, Modern Ingrid and Modern Ryu each spent Super from 30000 to 20000 while the other side stayed at 30000. Both fighters had five boxes at neutral. A light attack produced attack boxes. Simultaneous projectiles had distinct owners and both disappeared after frame 26. In a separate guard trial, health stayed at 10000 and the guard timer peaked at 19. A 2812-frame trace contained 38 P2 projectiles in 38 different slots, each with a continuous track. Reuse of the same slot was covered by an offline test. Reflections, collision resolution events and coordinate units still need live calibration.
+
 ## How to reproduce
 
 From the repository root, follow the [offline quick start](../../README.en.md#offline-quick-start) for tests and the demo. Test doubles exercise the protocol, scheduling, release and deployment transactions. For live checks, record the build, tool version and both starting configurations. Use the [CLI reference (Chinese)](../../skills/sf6-training-lab/references/commands.md) and select the checks affected by the change.

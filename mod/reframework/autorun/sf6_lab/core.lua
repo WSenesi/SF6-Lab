@@ -84,11 +84,12 @@ local allowed_arguments = {
         color_id = true,
         costume_id = true,
     },
-    observe = { frames = true, metadata = true },
+    observe = { frames = true, metadata = true, capture_boxes = true },
     sequence = {
         steps = true,
         metadata = true,
         direction_mode = true,
+        capture_boxes = true,
         target_action = true,
     },
     play = {
@@ -765,6 +766,10 @@ function ExperimentRuntime:dispatch(command)
     require_condition(not self.active, "busy: an experiment is already active")
 
     local context = self:require_context(operation ~= "observe" and operation ~= "slots_export")
+    if arguments.capture_boxes ~= nil then
+        require_condition(type(arguments.capture_boxes) == "boolean", "capture_boxes must be boolean")
+    end
+
     if arguments.metadata ~= nil then
         require_condition(type(arguments.metadata) == "table", "metadata must be an object")
         for key in pairs(arguments.metadata) do
@@ -930,9 +935,10 @@ function ExperimentRuntime:dispatch(command)
         return self:respond(command.id, "completed", { before = previous_guard, after = updated_guard })
     end
 
+    local projectile_tracks = arguments.capture_boxes and { slots = {}, next_id = 1 } or nil
     local initial_sample, initial_sample_error
     if operation == "sequence" then
-        local sampled, sample_or_error = pcall(self.game.sample, self.game)
+        local sampled, sample_or_error = pcall(self.game.sample, self.game, projectile_tracks)
         if sampled then
             initial_sample = sample_or_error
         else
@@ -958,6 +964,7 @@ function ExperimentRuntime:dispatch(command)
         direction_mode = operation == "sequence" and (arguments.direction_mode or "absolute") or nil,
         target_action = copy_table_value(arguments.target_action),
         initial_sample = initial_sample,
+        projectile_tracks = projectile_tracks,
         initial_sample_error = initial_sample_error,
         slot = arguments.slot,
         metadata = copy_table_value(arguments.metadata or {}),
@@ -1074,7 +1081,7 @@ function ExperimentRuntime:after_tick()
         return
     end
 
-    local sample_read, sample_or_error = pcall(self.game.sample, self.game)
+    local sample_read, sample_or_error = pcall(self.game.sample, self.game, capture.projectile_tracks)
     if not sample_read then
         self:finish("sample_failed: " .. tostring(sample_or_error), true)
         return

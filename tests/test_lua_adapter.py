@@ -188,6 +188,8 @@ class LuaAdapterTests(unittest.TestCase):
         self.lua.execute('''
             local sample = adapter:sample()
             assert(sample.data_quality == "complete" and next(sample.diagnostics) == nil)
+            assert(sample.p1.super_gauge_raw == 123 and sample.p2.super_gauge_raw == 456)
+            assert(sample.projectiles == nil and sample.p1.boxes == nil)
             assert(sample.p1.vital_new == 0 and sample.p2.rl_dir == false)
             assert(sample.p1.action_frame_raw == 0 and sample.native_record_state == 0)
         ''')
@@ -251,8 +253,56 @@ class LuaAdapterTests(unittest.TestCase):
             local trace = store.traces.unavailable
             assert(response.status == "failed" and response.result.reason == "sample_unavailable")
             assert(response.result.data_quality == "unavailable" and response.result.sample_count == 1)
-            assert(next(trace.samples[1].p1) ~= nil and next(trace.samples[1].p2) == nil)
+            assert(trace.samples[1].p2.super_gauge_raw == 456 and trace.samples[1].p2.action_id == nil)
             assert(trace.diagnostics["p2.pl_input_new"] == "player field unreadable")
+        ''')
+
+    def test_box_capture_tracks_owners_and_slot_reuse(self):
+        self.prepare_complete_players()
+        self.lua.execute('''
+            local size = { v = 12 }
+            local rect = {
+                HitPos = 0, TypeFlag = 1, OffsetX = size, OffsetY = size, SizeX = size, SizeY = size,
+                get_field = function(self, name) return self[name] end,
+            }
+            local collision = { Infos = { _size = 1, _items = { [0] = rect } } }
+            environment.p1.mpActParam.Collision = collision
+            environment.p2.mpActParam.Collision = collision
+            local work = {}
+            local battle = sdk.find_type_definition("gBattle")
+            local get_field = battle.get_field
+            battle.get_field = function(self, name)
+                if name == "Work" then
+                    return { get_data = function() return { Global_work = work } end }
+                end
+                return get_field(self, name)
+            end
+
+            local tracks = { next_id = 1, slots = {} }
+            for side = 0, 1 do
+                work[side] = {
+                    pl_no = side, owner_add = 1, pos = { x = size, y = size },
+                    mpActParam = { Collision = collision },
+                    get_address = function() return side + 100 end,
+                    get_IsTeam1P = function() return side == 0 end,
+                    get_IsR0Die = function() return false end,
+                }
+            end
+            local first = adapter:sample(tracks)
+            assert(first.p1.boxes.items[1].kind == "attack" and first.projectiles.count == 2)
+            local ids = {}
+            for _, item in ipairs(first.projectiles.items) do
+                ids[item.owner] = item.track_id
+                assert(item.boxes.items[1].size_x_raw == 12)
+            end
+            assert(ids.p1 ~= ids.p2)
+            local shot = work[0]
+            work[0] = nil
+            local second = adapter:sample(tracks).projectiles
+            assert(second.count == 1 and second.items[1].track_id == ids.p2)
+            work[0] = shot
+            adapter:sample(tracks)
+            assert(tracks.slots[0].id ~= ids.p1 and tracks.slots[1].id == ids.p2)
         ''')
 
     def test_native_record_read_failure_marks_sample_partial(self):

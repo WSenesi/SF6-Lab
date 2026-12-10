@@ -6,6 +6,8 @@ Status: implementation contract for an isolated research tool. Source support an
 
 The bridge directory is `<game>/reframework/data/sf6_lab`. The CLI may instead use any temporary bridge directory for offline tests. REFramework paths are relative to its data directory.
 
+Both `observe` and `sequence` accept optional boolean `capture_boxes` (default false). Both fighters expose `super_gauge_raw` each frame. With capture enabled, `p1.boxes`, `p2.boxes` and `projectiles` contain `count` and `items`. Use `count` for empty collections. Rectangles contain raw offsets, sizes and a kind (`attack`, `hurt`, `push`, `clash_candidate`, `other`). Projectile entries contain owner, capture-local track ID, slot, raw position, action ID and boxes. Continuous slot, object and team identity link observations. Reuse between samples can be indistinguishable. See `diagnostics` for read failures. Corroborate contact outcomes with health and stun.
+
 ## Transport
 
 After publication, `send --wait`, the startup handshake and training entry handle a receipt `PermissionError` by reading the same ID again at 50 ms intervals. They allow up to five additional reads per consecutive denial within the original deadline. These retries only read the receipt. Persistent denial returns `unknown` with the command ID, consecutive read count, elapsed time, `errno` and any available `winerror`. Other read errors retain their existing handling. The `result` command remains a single lookup.
