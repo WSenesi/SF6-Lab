@@ -40,6 +40,25 @@ def read_json(path: Path):
         return json.load(stream)
 
 
+def read_pending_response(bridge, identifier, deadline, now=time.monotonic, sleep=time.sleep):
+    """Read one published ID, allowing five rereads after access is denied."""
+    started = now()
+    for attempt in range(1, 7):
+        try:
+            return bridge.response(identifier)
+        except PermissionError as exc:
+            remaining = deadline - now()
+            if attempt < 6 and remaining > 0.05:
+                sleep(0.05)
+                if now() < deadline:
+                    continue
+            detail = (f"receipt read denied: attempts={attempt}, elapsed={now() - started:.3f}s, "
+                      f"errno={exc.errno}, winerror={getattr(exc, 'winerror', None)}: {exc}")
+            raise OutcomeUnknown(identifier, detail) from exc
+        except (OSError, ValueError) as exc:
+            raise OutcomeUnknown(identifier, f"{type(exc).__name__}: {exc}") from exc
+
+
 class Bridge:
     def __init__(self, directory: Path):
         self.directory = directory.resolve()
@@ -106,10 +125,7 @@ class Bridge:
             raise ValueError("timeout must be positive")
         deadline = time.monotonic() + timeout
         while True:
-            try:
-                response = self.response(identifier)
-            except (OSError, ValueError) as exc:
-                raise OutcomeUnknown(identifier, f"{type(exc).__name__}: {exc}") from exc
+            response = read_pending_response(self, identifier, deadline)
             if response and response["status"] in TERMINAL:
                 return response
             if time.monotonic() >= deadline:

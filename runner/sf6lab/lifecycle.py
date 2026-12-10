@@ -13,7 +13,7 @@ import time
 import uuid
 
 from .protocol import make_command, TERMINAL
-from .transport import Bridge, OutcomeUnknown, atomic_json, read_json
+from .transport import Bridge, OutcomeUnknown, atomic_json, read_json, read_pending_response
 
 
 # The request is data in an environment variable, never interpolated shell code.
@@ -197,13 +197,10 @@ def run(root: Path, action: str, game_dir: Path, *, steam_exe=None, timeout=120.
     def await_response(command, seconds):
         mailbox.submit(command)
         stage("command_submitted", command=command)
-        limit = now() + seconds
+        limit = min(deadline, now() + seconds)
         while True:
             sample_foreground()
-            try:
-                response = mailbox.response(command["id"])
-            except (OSError, ValueError) as error:
-                raise OutcomeUnknown(command["id"], f"response unreadable: {error}") from error
+            response = read_pending_response(mailbox, command["id"], limit, now, sleep)
             if response and response["status"] in TERMINAL:
                 stage("command_result", response=response)
                 return response
@@ -278,10 +275,7 @@ def run(root: Path, action: str, game_dir: Path, *, steam_exe=None, timeout=120.
                         raise
                     pending_ping = None
             if pending_ping:
-                try:
-                    response = mailbox.response(pending_ping["id"])
-                except (OSError, ValueError) as error:
-                    raise OutcomeUnknown(pending_ping["id"], f"response unreadable: {error}") from error
+                response = read_pending_response(mailbox, pending_ping["id"], deadline, now, sleep)
                 if response and response["status"] in TERMINAL:
                     stage("handshake_result", response=response)
                     if response["status"] == "completed":

@@ -213,6 +213,33 @@ class LifecycleTests(unittest.TestCase):
         self.assertTrue((Path(result["result_file"]).parent / "ready_trace.json").is_file())
         self.assertTrue(result["all_samples_background"])
 
+    def test_handshake_and_entry_reread_each_denied_id_without_republishing(self):
+        denied = set()
+
+        def read(identifier):
+            if identifier not in denied:
+                denied.add(identifier)
+                raise PermissionError(13, "access denied")
+            return self.bridge.responses[identifier]
+
+        with patch.object(self.bridge, "response", side_effect=read):
+            self.assertEqual(self.execute("start")["status"], "completed")
+            self.assertEqual(self.execute("train")["status"], "completed")
+        self.assertEqual([c["op"] for c in self.bridge.commands], ["ping", "enter_training", "status", "observe"])
+        self.assertEqual(denied, {c["id"] for c in self.bridge.commands})
+
+    def test_persistent_entry_denial_records_bounded_read_attempts(self):
+        for timeout, attempts in [(2, 6), (0.08, 2)]:
+            with self.subTest(timeout=timeout), patch.object(
+                    self.bridge, "response", side_effect=PermissionError(13, "access denied")) as read:
+                self.bridge.commands.clear()
+                result = self.execute("train", timeout=timeout)
+                self.assertEqual(result["status"], "unknown")
+                self.assertEqual([c["id"] for c in self.bridge.commands], [result["command_id"]])
+                self.assertEqual(read.call_count, attempts)
+                for field in [f"attempts={attempts}", "elapsed=", "errno=13", "winerror="]:
+                    self.assertIn(field, result["error"])
+
     def test_train_does_not_accept_stale_callbacks(self):
         self.bridge.advancing = False
         result = self.execute("train")

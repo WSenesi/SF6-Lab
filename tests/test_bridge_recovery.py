@@ -59,6 +59,18 @@ class BridgeRecoveryTests(unittest.TestCase):
         self.assertEqual(publish.call_count, 1)
         self.assertEqual((exit_code, output["status"], output["id"]), (3, "unknown", "published"))
 
+    def test_send_wait_rereads_denied_receipt_without_republishing(self):
+        completed = {"schema": 1, "id": "published", "status": "completed"}
+        with patch.object(transport.Bridge, "response", side_effect=[
+                PermissionError(13, "access denied"), completed]) as read, \
+                patch.object(transport, "atomic_json", wraps=transport.atomic_json) as publish:
+            code, output = self.run_cli(["send", "sequence", "--bridge-dir", str(self.directory),
+                                         "--id", "published", "--wait", "1", "--args",
+                                         '{"steps":[{"mask":16,"frames":1}]}'])
+        self.assertEqual((code, output), (0, completed))
+        self.assertEqual([call.args for call in read.call_args_list], [("published",)] * 2)
+        publish.assert_called_once()
+
     def test_wait_preserves_read_error_and_command_identity(self):
         self.bridge.submit(protocol.make_command("ping", {}, "published"))
         original = (self.directory / "command.json").read_bytes()

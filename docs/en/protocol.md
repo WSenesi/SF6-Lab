@@ -8,6 +8,8 @@ The bridge directory is `<game>/reframework/data/sf6_lab`. The CLI may instead u
 
 ## Transport
 
+After publication, `send --wait`, the startup handshake and training entry handle a receipt `PermissionError` by reading the same ID again at 50 ms intervals. They allow up to five additional reads per consecutive denial within the original deadline. These retries only read the receipt. Persistent denial returns `unknown` with the command ID, consecutive read count, elapsed time, `errno` and any available `winerror`. Other read errors retain their existing handling. The `result` command remains a single lookup.
+
 One controller owns a bridge directory at a time. A command is atomically published as `command.json` (write a temporary file, then replace). It has `schema: 1`, an ASCII `id` (letters, digits, underscore, hyphen; 1–64 characters), `op`, and an object `args`. The Lua bridge writes `responses/<id>.json`; terminal states are `completed`, `failed`, and `unknown`; `accepted` and `running` are nonterminal. Responses contain `schema`, `id`, `status`, `result` (object) or `error` (string). `unknown` means that the original execution outcome cannot be established. IDs must be new; never automatically retry a timed-out mutation.
 
 The complete command must be valid UTF-8 JSON no larger than 1 MiB, including metadata. `Bridge.submit` validates the complete command before publishing; `make_command` only assembles the envelope. Lua independently validates commands at dispatch. Non-finite numbers and unknown envelope/operation fields are rejected.
